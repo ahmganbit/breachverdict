@@ -1,0 +1,7 @@
+<a class="brand-lockup" href="{{ url_for('index') }}" aria-label="{{ brand_name }} home">
+    <img class="brand-mark" src="{{ url_for('static', filename='logo-mark.svg') }}" alt="">
+    <span class="brand-copy">
+        <span class="brand-word">{% if brand_name.endswith('Verdict') and brand_name|length > 7 %}{{ brand_name[:-7] }}<em>{{ brand_name[-7:] }}</em>{% else %}{{ brand_name }}{% endif %}</span>
+        <span class="brand-tagline">Vendor Risk Intelligence</span>
+    </span>
+</a>

@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="BreachVerdict mark">
+  <defs>
+    <linearGradient id="bv-g" x1="8" y1="4" x2="56" y2="60" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#22D3EE"/>
+      <stop offset="0.46" stop-color="#6366F1"/>
+      <stop offset="1" stop-color="#EC4899"/>
+    </linearGradient>
+    <filter id="bv-glow" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur stdDeviation="1.5" result="blur"/>
+      <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+  <path d="M32 4.5 55 17.5v27L32 59.5 9 44.5v-27Z" fill="url(#bv-g)" stroke="url(#bv-g)" stroke-width="1.5" stroke-linejoin="round" filter="url(#bv-glow)"/>
+  <path d="M32 12 48.5 21.5v20.2L32 52 15.5 41.7V21.5Z" fill="#070B18"/>
+  <path d="m21.5 31.5 7.3 7.4 13.7-15.4" fill="none" stroke="#F8FAFF" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="51.5" cy="12.5" r="4.5" fill="#FBBF24" stroke="#070B18" stroke-width="2.5"/>
+</svg>

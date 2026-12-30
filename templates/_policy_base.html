@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{% block title %}Policy{% endblock %} — {{ brand_name }}</title>
+    <meta name="description" content="{% block description %}Policy information for {{ brand_name }}.{% endblock %}">
+    <meta name="robots" content="index,follow">
+    <link rel="canonical" href="{{ site_url }}{{ request.path }}">
+    <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='favicon.svg') }}">
+    <link rel="apple-touch-icon" href="{{ url_for('static', filename='apple-touch-icon.png') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='brand.css') }}">
+    <style>
+        .policy-main { max-width: 920px; padding: 34px 0 28px; }
+        .policy-card { padding: clamp(23px, 4vw, 46px); }
+        .policy-card h1 { margin: 0 0 6px; font-size: clamp(34px, 5vw, 48px); line-height: 1.08; letter-spacing: -.04em; }
+        .policy-card .updated { margin: 0 0 24px; color: var(--bv-muted); font-size: 12.5px; }
+        .policy-card h2 { margin: 28px 0 8px; color: #e0f2fe; font-size: 20px; letter-spacing: -.02em; }
+        .policy-card p, .policy-card li { color: #b8c6e2; font-size: 14.5px; }
+        .policy-card p { margin: 10px 0; }
+        .policy-card ul { margin: 10px 0; padding-left: 21px; }
+        .policy-card li { margin: 7px 0; }
+        .policy-card strong { color: #f1f5ff; }
+        .policy-card a { color: #a5f3fc; }
+        @media (max-width: 620px) { .policy-card { padding: 22px; } }
+    </style>
+</head>
+<body>
+<header class="site-header">
+    <div class="site-header-inner">
+        {% include "_brand_lockup.html" %}
+        <nav class="site-nav" aria-label="Legal pages">
+            <a href="{{ url_for('privacy') }}">Privacy</a>
+            <a href="{{ url_for('terms') }}">Terms</a>
+            <a href="{{ url_for('refund_policy') }}">Refunds</a>
+        </nav>
+    </div>
+</header>
+<main class="site-main policy-main">
+    <article class="glass policy-card">
+        <span class="eyebrow">Trust &amp; transparency</span>
+        <h1>{% block heading %}{% endblock %}</h1>
+        <p class="updated">Last updated: 30 December 2026</p>
+        {% block content %}{% endblock %}
+    </article>
+</main>
+<footer class="site-footer">
+    <div class="site-footer-inner">
+        <div class="footer-top">
+            <a class="footer-brand" href="{{ url_for('index') }}">
+                <img src="{{ url_for('static', filename='logo-mark.svg') }}" alt="">
+                {{ brand_name }}
+            </a>
+            <div class="footer-links">
+                <a href="{{ url_for('sample_report') }}">Sample report</a>
+                <a href="{{ url_for('privacy') }}">Privacy</a>
+                <a href="{{ url_for('terms') }}">Terms</a>
+                <a href="{{ url_for('refund_policy') }}">Refund policy</a>
+                {% if support_email %}<a href="mailto:{{ support_email }}">{{ support_email }}</a>{% endif %}
+            </div>
+        </div>
+        <div class="footer-meta">&copy; 2026 {{ brand_name }} · Vendor Risk Intelligence</div>
+    </div>
+</footer>
+</body>
+</html>

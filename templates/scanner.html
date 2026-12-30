@@ -1,0 +1,301 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{{ brand_name }} — Vendor Risk Scanner</title>
+    <meta name="robots" content="noindex,nofollow">
+    <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='favicon.svg') }}">
+    <link rel="apple-touch-icon" href="{{ url_for('static', filename='apple-touch-icon.png') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='brand.css') }}">
+    <style>
+        .dashboard-main { padding: 34px 0 24px; }
+        .dashboard-hero { display: flex; align-items: flex-end; justify-content: space-between; flex-wrap: wrap; gap: 22px; margin-bottom: 20px; }
+        .dashboard-hero h1 { margin: 0 0 7px; font-size: clamp(38px, 6vw, 58px); line-height: 1.02; letter-spacing: -.045em; }
+        .dashboard-hero .lead { margin: 0; max-width: 690px; color: #b8c6e2; }
+        .dataset-chip { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 7px; padding: 8px 13px; border: 1px solid rgba(34, 211, 238, .22); border-radius: 999px; color: #a5f3fc; background: rgba(6, 15, 34, .72); font-size: 12px; }
+        .dataset-chip strong { color: #e0f2fe; }
+        .account-bar { margin-left: auto; display: flex; align-items: center; flex-wrap: wrap; gap: 11px; color: var(--bv-muted); font-size: 12.5px; }
+        .account-bar form { margin: 0; }
+        .scan-panel { padding: 25px; }
+        .scan-form { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, .75fr) auto; gap: 13px; align-items: end; }
+        .scan-form .btn { min-height: 46px; white-space: nowrap; }
+        .form-note { margin: 12px 0 0; color: var(--bv-muted); font-size: 12px; }
+        .result { margin-top: 20px; padding: 25px; overflow: hidden; scroll-margin-top: 96px; }
+        .result.critical { border-color: rgba(251, 113, 133, .5); background: linear-gradient(135deg, rgba(75, 17, 39, .62), rgba(13, 23, 48, .9) 55%); }
+        .result.high { border-color: rgba(251, 146, 60, .48); background: linear-gradient(135deg, rgba(74, 32, 10, .58), rgba(13, 23, 48, .9) 55%); }
+        .result.medium { border-color: rgba(250, 204, 21, .4); background: linear-gradient(135deg, rgba(63, 48, 8, .52), rgba(13, 23, 48, .9) 55%); }
+        .result.low { border-color: rgba(52, 211, 153, .42); background: linear-gradient(135deg, rgba(8, 54, 40, .55), rgba(13, 23, 48, .9) 55%); }
+        .result.error { border-color: rgba(251, 113, 133, .5); background: rgba(75, 17, 39, .5); }
+        .result-head { display: flex; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; gap: 16px; margin-bottom: 18px; }
+        .result-head h2 { margin: 0 0 4px; font-size: 30px; line-height: 1.1; letter-spacing: -.03em; overflow-wrap: anywhere; }
+        .result-meta { color: var(--bv-muted); font-size: 12.5px; }
+        .risk-badge { padding: 7px 14px; border-radius: 999px; color: #fff; font-size: 11.5px; font-weight: 800; letter-spacing: .09em; white-space: nowrap; }
+        .risk-badge.critical { background: #be123c; box-shadow: 0 0 28px rgba(251, 113, 133, .3); }
+        .risk-badge.high { background: #c2410c; }
+        .risk-badge.medium { background: #a16207; }
+        .risk-badge.low { background: #15803d; }
+        .metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 0 0 20px; }
+        .metric { padding: 14px 15px; border: 1px solid rgba(148, 163, 184, .16); border-radius: 14px; background: rgba(148, 163, 184, .055); }
+        .metric-label { display: block; color: var(--bv-muted); font-size: 11.5px; }
+        .metric-value { display: block; margin-top: 2px; font-size: 24px; font-weight: 800; letter-spacing: -.025em; }
+        .section-title { margin: 22px 0 9px; font-size: 16px; letter-spacing: -.015em; }
+        .result p { margin: 8px 0; color: #c8d4ea; }
+        .result ul { margin: 8px 0; padding-left: 20px; color: #c8d4ea; }
+        .result li { margin: 7px 0; }
+        .evidence-list { display: grid; gap: 9px; margin-top: 10px; padding-left: 0 !important; list-style: none; }
+        .evidence-list li { margin: 0; padding: 11px 13px; border-left: 2px solid var(--bv-cyan); border-radius: 0 12px 12px 0; background: rgba(148, 163, 184, .06); }
+        .evidence-entity { display: block; color: var(--bv-ink); font-weight: 700; overflow-wrap: anywhere; }
+        .evidence-meta { display: block; margin-top: 2px; color: var(--bv-muted); font-size: 12px; }
+        .result .fine-print { max-width: 920px; margin: 11px 0 0; color: var(--bv-muted); font-size: 12px; }
+        .result .download { display: inline-flex; align-items: center; margin-top: 18px; padding: 12px 19px; border-radius: 12px; color: #04101f; background: var(--bv-gradient); box-shadow: 0 14px 34px rgba(99, 102, 241, .3); font-weight: 750; text-decoration: none; }
+        .result .download:hover { filter: brightness(1.06); }
+        @media (max-width: 760px) {
+            .dashboard-main { padding-top: 24px; }
+            .scan-form { grid-template-columns: 1fr; }
+            .scan-form .btn { width: 100%; }
+            .metrics { grid-template-columns: 1fr; }
+            .scan-panel, .result { padding: 19px; }
+            .account-bar { width: 100%; margin-left: 0; justify-content: space-between; }
+            .dataset-chip { border-radius: 14px; }
+        }
+    </style>
+</head>
+<body>
+<header class="site-header">
+    <div class="site-header-inner">
+        {% include "_brand_lockup.html" %}
+        <div class="account-bar">
+            <span class="account-email">{{ session.get('customer_email', '') }}</span>
+            <form method="POST" action="{{ url_for('logout') }}">
+                <button class="logout-button" type="submit">Sign out</button>
+            </form>
+        </div>
+    </div>
+</header>
+
+<main class="site-main dashboard-main">
+    <section class="dashboard-hero">
+        <div>
+            <span class="eyebrow">Vendor risk workspace</span>
+            <h1>Screen a vendor.</h1>
+            <p class="lead">Search the public HHS OCR breach report list. See the named entities and dates behind the score.</p>
+        </div>
+        {% if data_meta and data_meta.reports_total %}
+        <div class="dataset-chip">
+            <span>●</span>
+            <span>HHS OCR snapshot: <strong>{{ "{:,}".format(data_meta.reports_total) }} reports</strong>{% if data_meta.latest_report_date %} · latest {{ data_meta.latest_report_date }}{% endif %}{% if data_meta.retrieved_at %} · retrieved {{ data_meta.retrieved_at[:10] }}{% endif %}</span>
+        </div>
+        {% else %}
+        <div class="notice"><strong>The HHS breach snapshot is not loaded.</strong> Refresh the data before scanning.</div>
+        {% endif %}
+    </section>
+
+    <section class="glass scan-panel">
+        <form id="scan-form" class="scan-form" method="post" action="{{ url_for('scan_vendor') }}" novalidate>
+            <div>
+                <label for="vendorName">Vendor or organization name</label>
+                <input id="vendorName" name="vendor_name" type="text" maxlength="120" placeholder="e.g. Anthem or Change Healthcare" autocomplete="organization" required>
+            </div>
+            <div>
+                <label for="vendorType">Vendor category</label>
+                <select id="vendorType" name="vendor_type" required>
+                    <option value="">Select a category…</option>
+                    {% for value, label in vendor_types.items() %}
+                    <option value="{{ value }}">{{ label }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <button id="scanButton" class="btn btn-primary" type="submit">Run screening</button>
+        </form>
+        <p class="form-note">Name matching is intentionally broad: searching “Anthem” returns entities whose published names contain “Anthem”. Confirm the exact legal entity before relying on a result.</p>
+    </section>
+
+    <div id="error-box" class="glass result error" role="alert" hidden></div>
+    <section id="result" class="glass result" aria-live="polite" aria-atomic="true" hidden></section>
+    <noscript><div class="notice" style="margin-top: 18px;">JavaScript is required to run a scan.</div></noscript>
+</main>
+
+<footer class="site-footer">
+    <div class="site-footer-inner">
+        <div class="footer-top">
+            <a class="footer-brand" href="{{ url_for('index') }}">
+                <img src="{{ url_for('static', filename='logo-mark.svg') }}" alt="">
+                {{ brand_name }}
+            </a>
+            <div class="footer-links">
+                <a href="{{ url_for('sample_report') }}">Sample report</a>
+                <a href="{{ url_for('privacy') }}">Privacy</a>
+                <a href="{{ url_for('terms') }}">Terms</a>
+                <a href="{{ url_for('refund_policy') }}">Refund policy</a>
+                {% if support_email %}<a href="mailto:{{ support_email }}">{{ support_email }}</a>{% endif %}
+            </div>
+        </div>
+        <div class="footer-meta">Data source: U.S. Department of Health and Human Services, Office for Civil Rights, <a href="https://ocrportal.hhs.gov/ocr/breach/breach_report.jsf" target="_blank" rel="noopener noreferrer">Breach Portal</a>. Screening aid only — not legal advice or a HIPAA compliance determination.</div>
+    </div>
+</footer>
+
+<script>
+(() => {
+    "use strict";
+    const form = document.getElementById("scan-form");
+    const button = document.getElementById("scanButton");
+    const resultEl = document.getElementById("result");
+    const errorEl = document.getElementById("error-box");
+    const levels = ["critical", "high", "medium", "low"];
+
+    function make(tag, className, text) {
+        const node = document.createElement(tag);
+        if (className) node.className = className;
+        if (text !== undefined) node.textContent = String(text);
+        return node;
+    }
+
+    function formatDate(value) {
+        if (!value) return "Date not recorded";
+        const iso = /^\d{4}-\d{2}-\d{2}$/.test(value) ? value + "T00:00:00Z" : value;
+        const date = new Date(iso);
+        if (Number.isNaN(date.getTime())) return String(value);
+        return date.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric", timeZone: "UTC" });
+    }
+
+    function hideMessages() {
+        resultEl.hidden = true;
+        resultEl.replaceChildren();
+        errorEl.hidden = true;
+        errorEl.replaceChildren();
+    }
+
+    function showError(message) {
+        resultEl.hidden = true;
+        errorEl.hidden = false;
+        errorEl.replaceChildren();
+        errorEl.appendChild(make("strong", "", "Scan failed"));
+        errorEl.appendChild(make("p", "", message));
+        errorEl.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }
+
+    function addBulletSection(parent, title, items) {
+        if (!Array.isArray(items) || items.length === 0) return;
+        parent.appendChild(make("h3", "section-title", title));
+        const list = make("ul");
+        for (const item of items) list.appendChild(make("li", "", item));
+        parent.appendChild(list);
+    }
+
+    function addMetric(parent, label, value) {
+        const box = make("div", "metric");
+        box.appendChild(make("span", "metric-label", label));
+        box.appendChild(make("span", "metric-value", value));
+        parent.appendChild(box);
+    }
+
+    function renderResult(r, pdfUrl) {
+        errorEl.hidden = true;
+        resultEl.replaceChildren();
+        resultEl.hidden = false;
+
+        const level = levels.includes(String(r.risk_level).toLowerCase()) ? String(r.risk_level).toLowerCase() : "";
+        resultEl.className = "glass result " + level;
+
+        const head = make("div", "result-head");
+        const titleWrap = make("div");
+        titleWrap.appendChild(make("h2", "", r.vendor_name));
+        const meta = make("div", "result-meta");
+        meta.textContent = (r.vendor_type_label || r.vendor_type) + " · Generated " + formatDate(r.scan_date);
+        titleWrap.appendChild(meta);
+        head.appendChild(titleWrap);
+        head.appendChild(make("span", "risk-badge " + level, r.risk_level));
+        resultEl.appendChild(head);
+
+        const metrics = make("div", "metrics");
+        addMetric(metrics, "Screening score", Number(r.risk_score) + "/100");
+        addMetric(metrics, "Matching HHS reports", r.breach_history.vendor_found ? Number(r.breach_history.breach_count).toLocaleString() : "0");
+        addMetric(metrics, "Individuals in matching reports", r.breach_history.vendor_found ? Number(r.breach_history.individuals_affected).toLocaleString() : "0");
+        resultEl.appendChild(metrics);
+
+        const bh = r.breach_history;
+        resultEl.appendChild(make("h3", "section-title", "HHS OCR breach-history results"));
+        if (bh.vendor_found) {
+            resultEl.appendChild(make("p", "", Number(bh.breach_count).toLocaleString() + " matching report(s) were found in the current HHS OCR snapshot."));
+            const list = make("ul", "evidence-list");
+            for (const breach of (Array.isArray(bh.breaches) ? bh.breaches : [])) {
+                const item = make("li");
+                item.appendChild(make("span", "evidence-entity", breach.entity || "Name not recorded"));
+                const details = [
+                    formatDate(breach.date),
+                    Number(breach.affected || 0).toLocaleString() + " individuals reported affected",
+                    breach.type || "Breach type not recorded",
+                    breach.status || "Status not recorded"
+                ].join(" · ");
+                item.appendChild(make("span", "evidence-meta", details));
+                list.appendChild(item);
+            }
+            resultEl.appendChild(list);
+            if (bh.breach_count > bh.breaches.length) {
+                const note = "Showing the " + bh.breaches.length + " most recent matches. Review the HHS portal for all reports.";
+                resultEl.appendChild(make("p", "fine-print", note));
+            }
+        } else {
+            resultEl.appendChild(make("p", "", "No matching reports were found in the current HHS OCR snapshot."));
+            resultEl.appendChild(make("p", "fine-print", "A missing report does not prove that a vendor is secure or HIPAA compliant. Continue standard due diligence."));
+        }
+
+        addBulletSection(resultEl, "Why this score", r.risk_factors);
+        addBulletSection(resultEl, "Suggested next actions", r.required_actions);
+        resultEl.appendChild(make("p", "fine-print", "Screening aid only. Matching uses the name you entered and may return related or unrelated entities with similar names. This is not a HIPAA compliance determination or legal advice."));
+        resultEl.appendChild(make("p", "fine-print", r.methodology || ""));
+
+        if (typeof pdfUrl === "string" && /^\/download\/[A-Za-z0-9._-]+\.pdf$/.test(pdfUrl)) {
+            const link = make("a", "download", "Download PDF report");
+            link.href = pdfUrl;
+            link.setAttribute("download", "");
+            resultEl.appendChild(link);
+        }
+        resultEl.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }
+
+    form.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        hideMessages();
+        const vendor = document.getElementById("vendorName").value.trim();
+        const type = document.getElementById("vendorType").value;
+        if (vendor.length < 2) { showError("Enter a vendor name with at least 2 characters."); return; }
+        if (!type) { showError("Select a vendor category."); return; }
+
+        button.disabled = true;
+        button.textContent = "Scanning…";
+        try {
+            const response = await fetch("{{ url_for('scan_vendor') }}", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                credentials: "same-origin",
+                body: JSON.stringify({ vendor_name: vendor, vendor_type: type })
+            });
+            const data = await response.json().catch(() => ({}));
+            if (!response.ok) {
+                if (response.status === 401) {
+                    showError("Your session has ended. Refresh the page and sign in again.");
+                } else if (response.status === 403) {
+                    showError("Your license is not active. Refresh the page and sign in with an active license.");
+                } else {
+                    showError(data.error || "The scan could not be completed. Please try again.");
+                }
+                return;
+            }
+            if (!data.result || !data.result.breach_history) {
+                showError("The server returned an incomplete result. Please try again.");
+                return;
+            }
+            renderResult(data.result, data.pdf_url);
+        } catch (error) {
+            showError("The scan could not reach the server. Check your connection and try again.");
+        } finally {
+            button.disabled = false;
+            button.textContent = "Run screening";
+        }
+    });
+})();
+</script>
+</body>
+</html>

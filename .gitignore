@@ -1,0 +1,14 @@
+__pycache__/
+*.pyc
+.env
+.venv/
+.run/
+.wheels/
+.pytest_cache/
+.coverage
+htmlcov/
+*.egg-info/
+breach_cache.json
+active_licenses.json
+reports/
+tests/_tmp/

@@ -1,0 +1,39 @@
+{% extends "_policy_base.html" %}
+{% block title %}Terms of Service{% endblock %}
+{% block description %}Terms governing use of {{ brand_name }} vendor screening and PDF reports.{% endblock %}
+{% block heading %}Terms of Service{% endblock %}
+{% block content %}
+<p>These Terms are an agreement between you and {{ legal_entity_name }} ("we," "us") governing your use of {{ brand_name }} (the "Service"). By purchasing, accessing, or using the Service, you agree to these Terms. If you do not agree, do not use the Service.</p>
+
+<h2>What the Service does</h2>
+<p>The Service searches a snapshot of the public HHS Office for Civil Rights breach report list by vendor/organization name, produces a screening score and supporting information, and may generate a PDF report. It is a due-diligence aid only. It is <strong>not</strong> legal advice, a security assessment, a guarantee that a vendor is or is not HIPAA compliant, or a determination that a breach occurred or that any law was violated. You are responsible for verifying the exact entity and independently completing your compliance review with qualified advisers.</p>
+<p>Public breach report data can be incomplete, delayed, changed, or contain similar names. The Service may use broad name matching. Do not rely on the Service as your only source for a compliance, legal, security, or purchasing decision.</p>
+
+<h2>Subscriptions, billing, and cancellation</h2>
+<p>Paid plans are billed through Payhip according to the price and billing interval shown at checkout. Unless the checkout states otherwise, subscriptions renew automatically until cancelled. You can cancel from your Payhip account; cancellation stops future renewal charges but does not automatically refund amounts already paid. We may change prices or features by giving reasonable notice for future billing periods. Access may be suspended for non-payment, refund, chargeback, or violation of these Terms.</p>
+<p>Refunds are handled under our <a href="{{ url_for('refund_policy') }}">Refund Policy</a>. Payment processing and taxes are handled by Payhip and its payment processors.</p>
+
+<h2>License use</h2>
+<p>We grant you a limited, non-exclusive, non-transferable right to use the Service for your internal business or professional due-diligence work during an active subscription. Do not share your license key, resell access, scrape or bulk-extract the Service or its data, attempt to bypass access controls or preview limits, or use the Service to build a competing dataset or product. You are responsible for activity under your license and for keeping your email and license key secure.</p>
+
+<h2>Acceptable use</h2>
+<p>You may not use the Service to violate law, infringe rights, transmit malicious code, probe or disrupt the Service, impersonate another person, or enter patient health information or other sensitive personal data. We may limit or suspend access to protect the Service, other users, or our providers.</p>
+
+<h2>Data and third-party services</h2>
+<p>Our <a href="{{ url_for('privacy') }}">Privacy Policy</a> explains how we handle information. The Service relies on third-party providers such as Payhip, hosting, and database services; their outages or changes are outside our control. The HHS data source is an independent government portal and is not endorsed or warranted by us.</p>
+
+<h2>Availability and changes</h2>
+<p>The Service is provided on an "as available" basis. We may modify, suspend, or discontinue features, refresh data on a schedule, or perform maintenance. We do not promise uninterrupted or error-free operation. If we discontinue a paid plan, we will provide a pro-rata refund for the unused prepaid portion where required by law.</p>
+
+<h2>Disclaimers</h2>
+<p>To the maximum extent permitted by law, the Service and all reports are provided "as is" and "as available," without warranties of any kind, express or implied, including merchantability, fitness for a particular purpose, accuracy, and non-infringement. We do not warrant that the Service will find every breach, identify every relevant vendor, or satisfy any particular compliance or legal requirement.</p>
+
+<h2>Limitation of liability</h2>
+<p>To the maximum extent permitted by law, {{ legal_entity_name }} will not be liable for indirect, incidental, special, consequential, exemplary, or punitive damages, or for lost profits, revenue, data, goodwill, or business opportunities arising from the Service. Our total aggregate liability for a claim relating to the Service will not exceed the amount you paid us for the Service in the three months before the event giving rise to the claim. Some jurisdictions do not allow certain limitations, so parts of this section may not apply to you.</p>
+
+<h2>Termination and governing law</h2>
+<p>You may stop using the Service at any time. We may suspend or terminate access for breach of these Terms, non-payment, or legal or security risk. These Terms are governed by the laws of the jurisdiction in which the operator of the Service is established, without regard to conflict-of-law rules. Any dispute will be brought in the courts located there, unless applicable law requires otherwise.</p>
+
+<h2>Changes and contact</h2>
+<p>We may update these Terms by posting a revised version with a new date. Continued use after the effective date means you accept the updated Terms. Questions can be sent to {% if support_email %}<a href="mailto:{{ support_email }}">{{ support_email }}</a>{% else %}the support contact shown on your purchase receipt or checkout page{% endif %}.</p>
+{% endblock %}

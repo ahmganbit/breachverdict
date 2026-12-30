@@ -1,0 +1,13 @@
+{
+  "archived": 7524,
+  "coverage": "Public breach reports affecting 500 or more individuals, published by HHS OCR. Includes both Under Investigation and Archive tabs.",
+  "latest_report_date": "2026-11-25",
+  "reports_total": 8203,
+  "retrieved_at": "2026-12-30T18:59:34+00:00",
+  "schema_version": 1,
+  "sha256": "411d98b2cd5da5c3e377856a77d785e4619697ecfc585e7333909403e5525cf9",
+  "source": "U.S. Department of Health and Human Services, Office for Civil Rights",
+  "source_name": "HHS OCR Breach Portal",
+  "source_url": "https://ocrportal.hhs.gov/ocr/breach/breach_report_hip.jsf",
+  "under_investigation": 679
+}

@@ -1,0 +1,407 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{{ brand_name }} — HHS Breach-History Screening for Healthcare Vendors</title>
+    <meta name="description" content="Check a healthcare vendor against the public HHS OCR breach report list. Run a free preview, then subscribe for full evidence, next actions, and a PDF screening report.">
+    <meta name="robots" content="index,follow,max-image-preview:large">
+    <link rel="canonical" href="{{ site_url }}/">
+    <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='favicon.svg') }}">
+    <link rel="apple-touch-icon" href="{{ url_for('static', filename='apple-touch-icon.png') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='brand.css') }}">
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="{{ brand_name }}">
+    <meta property="og:title" content="{{ brand_name }} — HHS Breach-History Screening for Healthcare Vendors">
+    <meta property="og:description" content="Run a free preview against the public HHS OCR breach report list, then unlock full vendor evidence, next actions, and a PDF report.">
+    <meta property="og:url" content="{{ site_url }}/">
+    <meta property="og:image" content="{{ site_url }}/static/og-image.png">
+    <meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="630">
+    <meta property="og:image:alt" content="{{ brand_name }} — Screen a vendor before you sign.">
+    <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:title" content="{{ brand_name }} — HHS Breach-History Screening">
+    <meta name="twitter:description" content="Free HHS breach-history preview for healthcare vendor due diligence.">
+    <meta name="twitter:image" content="{{ site_url }}/static/og-image.png">
+    <script type="application/ld+json">{{ structured_data|tojson }}</script>
+    <style>
+        .site-main { padding: 38px 0 26px; }
+        .hero { display: grid; grid-template-columns: minmax(0, 1.16fr) minmax(320px, .84fr); gap: 42px; align-items: center; padding: 24px 0 38px; }
+        .hero h1 { margin: 0 0 20px; max-width: 760px; font-size: clamp(44px, 7vw, 78px); line-height: .98; letter-spacing: -.055em; font-weight: 800; }
+        .hero h1 span { display: block; }
+        .hero .lead { margin: 0 0 24px; max-width: 620px; color: #b8c6e2; font-size: 18px; }
+        .hero-actions { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+        .data-note { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 7px; margin-top: 22px; padding: 8px 13px; border: 1px solid rgba(34, 211, 238, .22); border-radius: 999px; color: #a5f3fc; background: rgba(6, 15, 34, .72); font-size: 12.5px; }
+        .data-note strong { color: #e0f2fe; }
+        .hero-panel { padding: 24px; }
+        .hero-panel h2 { margin: 0 0 5px; font-size: 21px; letter-spacing: -.025em; }
+        .hero-panel > p { margin: 0 0 10px; color: var(--bv-muted); font-size: 13px; }
+        .step { display: grid; grid-template-columns: 35px 1fr; gap: 12px; padding: 14px 0; border-top: 1px solid rgba(148, 163, 184, .14); }
+        .step-num { display: grid; place-items: center; width: 32px; height: 32px; border: 1px solid rgba(34, 211, 238, .34); border-radius: 10px; color: #a5f3fc; background: rgba(34, 211, 238, .07); font: 700 10.5px var(--bv-mono); }
+        .step h3 { margin: 1px 0 2px; font-size: 14px; }
+        .step p { margin: 0; color: var(--bv-muted); font-size: 12.5px; }
+        .preview-card { margin-bottom: 22px; padding: 28px; }
+        .preview-card h2 { margin: 0 0 7px; font-size: clamp(26px, 4vw, 38px); line-height: 1.12; letter-spacing: -.035em; }
+        .preview-intro { margin: 0; max-width: 800px; color: #b8c6e2; font-size: 14px; }
+        .preview-form { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, .8fr) auto; gap: 13px; align-items: end; margin-top: 18px; }
+        .preview-form label { margin: 0 0 6px; }
+        .preview-form .btn { min-height: 46px; white-space: nowrap; }
+        .preview-result { margin-top: 18px; padding: 18px 20px; border: 1px solid rgba(148, 163, 184, .22); border-left: 3px solid #94a3b8; border-radius: 16px; background: rgba(5, 13, 30, .62); }
+        .preview-result.critical { border-left-color: var(--bv-red); }
+        .preview-result.high { border-left-color: var(--bv-orange); }
+        .preview-result.medium { border-left-color: var(--bv-yellow); }
+        .preview-result.low { border-left-color: var(--bv-green); }
+        .preview-head { display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 14px; }
+        .preview-head h3 { margin: 0 0 2px; font-size: 23px; letter-spacing: -.025em; overflow-wrap: anywhere; }
+        .preview-meta { color: var(--bv-muted); font-size: 12.5px; }
+        .pill { display: inline-flex; align-items: center; padding: 5px 12px; border-radius: 999px; color: #fff; background: #64748b; font-size: 11px; font-weight: 800; letter-spacing: .09em; white-space: nowrap; }
+        .pill.critical { background: #be123c; box-shadow: 0 0 24px rgba(251, 113, 133, .28); }
+        .pill.high { background: #c2410c; }
+        .pill.medium { background: #a16207; }
+        .pill.low { background: #15803d; }
+        .preview-metrics { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 14px 0 5px; }
+        .preview-metric { padding: 10px 12px; border: 1px solid rgba(148, 163, 184, .16); border-radius: 11px; background: rgba(148, 163, 184, .055); }
+        .preview-metric span { display: block; color: var(--bv-muted); font-size: 11.5px; }
+        .preview-metric strong { display: block; margin-top: 1px; font-size: 19px; }
+        .preview-result p { margin: 7px 0; font-size: 13.5px; }
+        .preview-cta { display: flex; flex-wrap: wrap; align-items: center; gap: 11px; margin-top: 11px; }
+        .preview-cta .pending { margin: 0; flex-basis: 100%; }
+        .sample-link { display: inline-flex; align-items: center; gap: 5px; color: #a5f3fc; font-size: 13px; font-weight: 700; text-decoration: none; }
+        .sample-link:hover { text-decoration: underline; }
+        .pending { margin: 8px 0 14px; padding: 12px 14px; border: 1px dashed rgba(148, 163, 184, .32); border-radius: 11px; color: var(--bv-muted); background: rgba(148, 163, 184, .055); font-size: 12.5px; }
+        .pricing-grid { display: grid; grid-template-columns: 1.06fr .94fr; gap: 22px; align-items: stretch; }
+        .pricing-card, .activation-card { padding: 27px; }
+        .pricing-card { text-align: center; }
+        .plan-label { color: var(--bv-muted); font-size: 11.5px; font-weight: 800; letter-spacing: .13em; text-transform: uppercase; }
+        .price { margin: 8px 0 8px; font-size: clamp(54px, 7vw, 70px); font-weight: 800; line-height: .95; letter-spacing: -.065em; }
+        .price span { color: var(--bv-muted); font-size: 17px; font-weight: 600; letter-spacing: 0; }
+        .plan-sub { margin: 0 0 10px; color: var(--bv-muted); font-size: 14px; }
+        .pricing-card .btn { width: 100%; margin: 5px 0 10px; }
+        .pricing-card .sample-link { margin: 1px 0 15px; }
+        .features { display: grid; gap: 9px; margin: 4px 0 0; padding: 17px 0 0; border-top: 1px solid var(--bv-line); list-style: none; text-align: left; }
+        .features li { position: relative; padding-left: 25px; color: #c8d4ea; font-size: 13.5px; }
+        .features li::before { content: ""; position: absolute; left: 0; top: .42em; width: 11px; height: 6px; border-left: 2px solid var(--bv-cyan); border-bottom: 2px solid var(--bv-cyan); transform: rotate(-45deg); }
+        .activation-card h2 { margin: 0 0 5px; font-size: 24px; letter-spacing: -.025em; }
+        .activation-card > p { margin: 0 0 17px; color: var(--bv-muted); font-size: 13.5px; }
+        .activation-card label { margin-top: 13px; }
+        .activation-card label:first-of-type { margin-top: 0; }
+        .activation-submit { width: 100%; margin-top: 16px; }
+        .faq-card { margin-top: 22px; padding: 27px 28px; }
+        .faq-card h2 { margin: 0 0 8px; font-size: clamp(23px, 3vw, 30px); letter-spacing: -.03em; }
+        .faq-item { padding: 14px 0; border-top: 1px solid rgba(148, 163, 184, .14); }
+        .faq-item summary { display: flex; align-items: center; justify-content: space-between; gap: 16px; cursor: pointer; list-style: none; color: #e2e8f0; font-weight: 700; }
+        .faq-item summary::-webkit-details-marker { display: none; }
+        .faq-item summary::after { content: "+"; color: var(--bv-cyan); font-size: 20px; font-weight: 400; line-height: 1; }
+        .faq-item[open] summary::after { content: "–"; }
+        .faq-item p { margin: 9px 0 0; max-width: 920px; color: var(--bv-muted); font-size: 14px; }
+        .fine-print { margin: 22px 0 0; max-width: 920px; color: var(--bv-muted); font-size: 12px; }
+        .fine-print a { color: #a5f3fc; }
+        .small-caption { margin: 11px 0 0; color: var(--bv-muted); font-size: 11.5px; }
+        @media (max-width: 900px) {
+            .hero { grid-template-columns: 1fr; gap: 26px; padding-top: 14px; }
+            .pricing-grid { grid-template-columns: 1fr; }
+            .preview-form { grid-template-columns: 1fr; }
+            .preview-form .btn { width: 100%; }
+        }
+        @media (max-width: 620px) {
+            .hero h1 { font-size: clamp(38px, 12vw, 50px); }
+            .preview-card, .pricing-card, .activation-card, .faq-card, .hero-panel { padding: 20px; }
+            .preview-metrics { grid-template-columns: 1fr; }
+            .preview-result { padding: 16px; }
+            .data-note { border-radius: 14px; }
+        }
+    </style>
+</head>
+<body>
+<header class="site-header">
+    <div class="site-header-inner">
+        {% include "_brand_lockup.html" %}
+        <nav class="site-nav" aria-label="Primary navigation">
+            <a href="#free-preview">Free preview</a>
+            <a href="#pricing">Pricing</a>
+            <a href="{{ url_for('sample_report') }}" target="_blank" rel="noopener">Sample report</a>
+            <a href="#faq">FAQ</a>
+            <a href="#activate" class="nav-button">Sign in</a>
+        </nav>
+    </div>
+</header>
+
+<main class="site-main">
+    <section class="hero" aria-labelledby="hero-title">
+        <div>
+            <span class="eyebrow">HHS breach-history screening</span>
+            <h1 id="hero-title">Screen a vendor <span class="gradient-text">before you sign.</span></h1>
+            <p class="lead">Search the public HHS OCR breach report list, see the evidence behind the score, and export a documented screening report for your vendor file.</p>
+            <div class="hero-actions">
+                <a class="btn btn-primary" href="#free-preview">Run a free preview <span aria-hidden="true">→</span></a>
+                <a class="btn btn-secondary" href="{{ url_for('sample_report') }}" target="_blank" rel="noopener">See the sample report</a>
+            </div>
+            {% if data_meta and data_meta.reports_total %}
+            <div class="data-note">
+                <span>●</span>
+                <span><strong>{{ "{:,}".format(data_meta.reports_total) }} HHS breach reports</strong>{% if data_meta.latest_report_date %} · latest {{ data_meta.latest_report_date }}{% endif %}{% if data_meta.retrieved_at %} · retrieved {{ data_meta.retrieved_at[:10] }}{% endif %}</span>
+            </div>
+            {% else %}
+            <div class="notice" style="margin-top: 18px;"><strong>Scanner data is not loaded.</strong> The HHS breach report snapshot must be refreshed before scans can run.</div>
+            {% endif %}
+        </div>
+        <aside class="hero-panel glass" aria-label="How BreachVerdict works">
+            <span class="eyebrow">From public data to a vendor file</span>
+            <h2>One focused workflow.</h2>
+            <p>No sales call. No dashboard training. Start with a vendor name.</p>
+            <div class="step">
+                <span class="step-num">01</span>
+                <div><h3>Search the vendor</h3><p>Use an organization name and select the category that fits the service.</p></div>
+            </div>
+            <div class="step">
+                <span class="step-num">02</span>
+                <div><h3>Review the signal</h3><p>See matching HHS OCR report counts, dates, entities, and a transparent screening score.</p></div>
+            </div>
+            <div class="step">
+                <span class="step-num">03</span>
+                <div><h3>Export the evidence</h3><p>Download a PDF with the result, source caveats, risk factors, and suggested next actions.</p></div>
+            </div>
+        </aside>
+    </section>
+
+    {% if error %}
+    <div class="error" style="margin-bottom: 18px;"><strong>{{ error }}</strong></div>
+    {% endif %}
+    {% if request.args.get('error') == 'subscription_ended' %}
+    <div class="notice">Your subscription is no longer active. Sign in with an active license to continue.</div>
+    {% endif %}
+
+    {% if preview_limit > 0 %}
+    <section class="glass preview-card" id="free-preview" aria-labelledby="preview-heading">
+        <span class="eyebrow">Free preview</span>
+        <h2 id="preview-heading">Check a vendor before you buy.</h2>
+        <p class="preview-intro">Run up to {{ preview_limit }} free preview scans per day. See the risk level and matching report count. A subscription adds named entities, full evidence, the action checklist, unlimited scans, and PDF downloads.</p>
+        <form id="preview-form" class="preview-form" novalidate>
+            <div>
+                <label for="previewVendor">Vendor or organization name</label>
+                <input id="previewVendor" name="vendor_name" type="text" maxlength="120" placeholder="e.g. Anthem or Change Healthcare" autocomplete="organization" required>
+            </div>
+            <div>
+                <label for="previewType">Vendor category</label>
+                <select id="previewType" name="vendor_type" required>
+                    <option value="">Select a category…</option>
+                    {% for value, label in vendor_types.items() %}
+                    <option value="{{ value }}">{{ label }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <button id="previewButton" class="btn btn-primary" type="submit">Run free preview</button>
+        </form>
+        <div id="preview-error" class="error" role="alert" hidden></div>
+        <div id="preview-result" hidden aria-live="polite" aria-atomic="true"></div>
+        <p class="small-caption">Free previews use the same HHS snapshot as the paid tool. Name matching is broad; confirm the exact entity before relying on a result.</p>
+    </section>
+    {% endif %}
+
+    <div class="pricing-grid" id="pricing">
+        <section class="glass pricing-card">
+            <div class="plan-label">Unlimited vendor screening</div>
+            <div class="price">${{ monthly_price }}<span>/month</span></div>
+            <p class="plan-sub">Unlimited full scans. Cancel anytime.</p>
+            {% if checkout_url %}
+            <a href="{{ checkout_url }}" class="btn btn-primary" rel="noopener">Start screening now</a>
+            {% else %}
+            <div class="pending">Checkout is not connected yet. Set <code>PAYHIP_CHECKOUT_URL</code> after creating your Payhip product.</div>
+            {% endif %}
+            <a class="sample-link" href="{{ url_for('sample_report') }}" target="_blank" rel="noopener">See a full sample report (PDF) →</a>
+            <ul class="features">
+                <li>Search official HHS OCR breach reports</li>
+                <li>See matching entities and report dates</li>
+                <li>Get an explained 0–100 screening score</li>
+                <li>Download a PDF with evidence and next actions</li>
+                <li>Keep HHS data current with a documented snapshot</li>
+            </ul>
+        </section>
+
+        <section class="glass activation-card" id="activate">
+            <span class="eyebrow">License access</span>
+            <h2>Already purchased?</h2>
+            <p>Enter the email and license key from your Payhip purchase.</p>
+            <form method="POST" action="{{ url_for('activate') }}">
+                <label for="activation-email">Purchase email</label>
+                <input id="activation-email" type="email" name="email" value="{{ email }}" placeholder="you@clinic.example" autocomplete="email" required>
+                <label for="activation-key">License key</label>
+                <input id="activation-key" type="text" name="license_key" placeholder="License key from your Payhip email" autocomplete="off" required>
+                <button class="btn btn-primary activation-submit" type="submit">Activate license</button>
+            </form>
+        </section>
+    </div>
+
+    <section class="glass faq-card" id="faq" aria-labelledby="faq-heading">
+        <span class="eyebrow">Questions</span>
+        <h2 id="faq-heading">Before you run a vendor review</h2>
+        {% for item in faq_items %}
+        <details class="faq-item" {% if loop.first %}open{% endif %}>
+            <summary>{{ item.question }}</summary>
+            <p>{{ item.answer }}</p>
+        </details>
+        {% endfor %}
+    </section>
+
+    <p class="fine-print">The report is a screening aid built from public breach reports involving 500 or more individuals. It is not a legal opinion, a security assessment, or a determination of HIPAA compliance. The HHS report list covers named covered entities and business associates, not every company that may be involved in a breach.</p>
+</main>
+
+<footer class="site-footer">
+    <div class="site-footer-inner">
+        <div class="footer-top">
+            <a class="footer-brand" href="{{ url_for('index') }}">
+                <img src="{{ url_for('static', filename='logo-mark.svg') }}" alt="">
+                {{ brand_name }}
+            </a>
+            <div class="footer-links">
+                <a href="{{ url_for('sample_report') }}">Sample report</a>
+                <a href="{{ url_for('privacy') }}">Privacy</a>
+                <a href="{{ url_for('terms') }}">Terms</a>
+                <a href="{{ url_for('refund_policy') }}">Refund policy</a>
+                {% if support_email %}<a href="mailto:{{ support_email }}">{{ support_email }}</a>{% endif %}
+            </div>
+        </div>
+        <div class="footer-meta">Data source: U.S. Department of Health and Human Services, Office for Civil Rights, <a href="https://ocrportal.hhs.gov/ocr/breach/breach_report.jsf" target="_blank" rel="noopener noreferrer">Breach Portal</a>. Screening aid only — not legal advice or a HIPAA compliance determination.</div>
+    </div>
+</footer>
+
+{% if preview_limit > 0 %}
+<script>
+(() => {
+    "use strict";
+    const form = document.getElementById("preview-form");
+    const button = document.getElementById("previewButton");
+    const resultEl = document.getElementById("preview-result");
+    const errorEl = document.getElementById("preview-error");
+    const checkoutUrl = {{ checkout_url|tojson }};
+    const sampleUrl = {{ url_for('sample_report')|tojson }};
+    const levels = ["critical", "high", "medium", "low"];
+
+    function make(tag, className, text) {
+        const node = document.createElement(tag);
+        if (className) node.className = className;
+        if (text !== undefined) node.textContent = String(text);
+        return node;
+    }
+
+    function formatDate(value) {
+        if (!value) return "Date not recorded";
+        const iso = /^\d{4}-\d{2}-\d{2}$/.test(value) ? value + "T00:00:00Z" : value;
+        const date = new Date(iso);
+        if (Number.isNaN(date.getTime())) return String(value);
+        return date.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric", timeZone: "UTC" });
+    }
+
+    function clearMessages() {
+        errorEl.hidden = true;
+        errorEl.replaceChildren();
+        resultEl.hidden = true;
+        resultEl.replaceChildren();
+    }
+
+    function appendUpgrade(parent) {
+        if (checkoutUrl) {
+            const link = make("a", "btn btn-primary btn-small", "Unlock full reports");
+            link.href = checkoutUrl;
+            link.rel = "noopener";
+            parent.appendChild(link);
+        } else {
+            parent.appendChild(make("div", "pending", "Full paid reports are not connected yet. Checkout setup is in progress."));
+        }
+        const sample = make("a", "sample-link", "See a full sample report (PDF) →");
+        sample.href = sampleUrl;
+        sample.target = "_blank";
+        sample.rel = "noopener";
+        parent.appendChild(sample);
+    }
+
+    function showError(message, offerUpgrade) {
+        resultEl.hidden = true;
+        resultEl.replaceChildren();
+        errorEl.hidden = false;
+        errorEl.replaceChildren();
+        errorEl.appendChild(make("strong", "", "Preview unavailable"));
+        errorEl.appendChild(make("p", "", message));
+        if (offerUpgrade) {
+            const actions = make("div", "preview-cta");
+            appendUpgrade(actions);
+            errorEl.appendChild(actions);
+        }
+    }
+
+    function renderPreview(r, previewsRemaining) {
+        errorEl.hidden = true;
+        errorEl.replaceChildren();
+        resultEl.hidden = false;
+        resultEl.replaceChildren();
+        const level = levels.includes(String(r.risk_level).toLowerCase()) ? String(r.risk_level).toLowerCase() : "";
+        resultEl.className = "preview-result " + level;
+
+        const head = make("div", "preview-head");
+        const titleWrap = make("div");
+        titleWrap.appendChild(make("h3", "", r.vendor_name));
+        titleWrap.appendChild(make("div", "preview-meta", (r.vendor_type_label || "Other") + " · Free preview"));
+        head.appendChild(titleWrap);
+        head.appendChild(make("span", "pill " + level, r.risk_level));
+        resultEl.appendChild(head);
+
+        if (r.breach_found) {
+            const metrics = make("div", "preview-metrics");
+            const addMetric = (label, value) => {
+                const metric = make("div", "preview-metric");
+                metric.appendChild(make("span", "", label));
+                metric.appendChild(make("strong", "", value));
+                metrics.appendChild(metric);
+            };
+            addMetric("Screening score", Number(r.risk_score) + "/100");
+            addMetric("Matching HHS reports", Number(r.breach_count).toLocaleString());
+            addMetric("Latest report", formatDate(r.latest_breach));
+            resultEl.appendChild(metrics);
+            resultEl.appendChild(make("p", "", Number(r.individuals_affected).toLocaleString() + " individuals are reported affected across the matching reports."));
+        } else {
+            resultEl.appendChild(make("p", "", "No matching reports were found in the current HHS snapshot. That does not prove the vendor is secure or HIPAA compliant."));
+        }
+        resultEl.appendChild(make("p", "preview-meta", "Free previews remaining today: " + Number(previewsRemaining).toLocaleString() + ". Full scans show the named entities, report details, risk factors, next actions, and PDF."));
+        const cta = make("div", "preview-cta");
+        appendUpgrade(cta);
+        resultEl.appendChild(cta);
+    }
+
+    form.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        clearMessages();
+        const vendor = document.getElementById("previewVendor").value.trim();
+        const type = document.getElementById("previewType").value;
+        if (vendor.length < 2) { showError("Enter a vendor name with at least 2 characters.", false); return; }
+        if (!type) { showError("Select a vendor category.", false); return; }
+        button.disabled = true;
+        button.textContent = "Checking…";
+        try {
+            const response = await fetch("{{ url_for('preview_scan') }}", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                credentials: "same-origin",
+                body: JSON.stringify({ vendor_name: vendor, vendor_type: type })
+            });
+            const data = await response.json().catch(() => ({}));
+            if (!response.ok) {
+                if (response.status === 429) {
+                    showError(data.error || "You've used your free previews for today.", true);
+                } else {
+                    showError(data.error || "The preview could not be completed. Please try again.", false);
+                }
+                return;
+            }
+            renderPreview(data.preview, data.preview.previews_remaining);
+        } catch (error) {
+            showError("The preview could not reach the server. Check your connection and try again.", false);
+        } finally {
+            button.disabled = false;
+            button.textContent = "Run free preview";
+        }
+    });
+})();
+</script>
+{% endif %}
+</body>
+</html>

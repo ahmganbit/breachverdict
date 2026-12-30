@@ -1,0 +1,26 @@
+{% extends "_policy_base.html" %}
+{% block title %}Refund Policy{% endblock %}
+{% block description %}Refund and cancellation terms for {{ brand_name }} subscriptions.{% endblock %}
+{% block heading %}Refund Policy{% endblock %}
+{% block content %}
+<p>This policy is offered by {{ legal_entity_name }} for {{ brand_name }}. We want you to feel confident that the Service saves you meaningful time on vendor due diligence.</p>
+
+<h2>14-day first-month guarantee</h2>
+<p>If you are not satisfied with your first paid month, contact us within 14 days of your first charge and we will refund that first month's payment. We may ask what did not meet your needs so we can improve the Service, but a brief reason is optional.</p>
+
+<h2>How to request a refund</h2>
+<p>Email {% if support_email %}<a href="mailto:{{ support_email }}">{{ support_email }}</a>{% else %}the support contact shown on your purchase receipt or checkout page{% endif %} with the purchase email and the subject "Refund request." We aim to respond within two business days. Refunds are issued through Payhip to the original payment method; your bank or card issuer may take additional time to post the credit.</p>
+
+<h2>What is not covered</h2>
+<ul>
+    <li>Renewal charges after the first 30 days are generally non-refundable, except where required by law or at our discretion.</li>
+    <li>We do not provide refunds for a failure to obtain a specific customer, legal outcome, audit result, or compliance determination.</li>
+    <li>If your account is terminated for violating the <a href="{{ url_for('terms') }}">Terms of Service</a>, unused time is not refunded except where required by law.</li>
+</ul>
+
+<h2>Cancellation</h2>
+<p>You can cancel your subscription from your Payhip account. Cancellation stops future renewals. It does not automatically issue a refund for time already billed, but the 14-day first-month guarantee still applies if you request it within the window above. Access ends when cancellation is processed by the billing/license webhooks.</p>
+
+<h2>Your statutory rights</h2>
+<p>This policy does not limit any non-waivable refund or cancellation rights you have under applicable consumer law.</p>
+{% endblock %}
