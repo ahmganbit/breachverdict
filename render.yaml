@@ -2,19 +2,21 @@ services:
   - type: web
     name: breachverdict
     runtime: python
+    region: ohio
+    plan: 0.5c-512mb
+    branch: main
     buildCommand: pip install -r requirements.txt
     startCommand: gunicorn app:app --bind 0.0.0.0:$PORT --workers 1 --threads 4
-    plan: starter
     healthCheckPath: /healthz
     envVars:
       - key: PYTHON_VERSION
         value: "3.12.10"
       - key: SECRET_KEY
-        sync: false
+        generateValue: true
       - key: DATABASE_URL
         sync: false
       - key: SITE_URL
-        sync: false
+        value: "https://breachverdict.com"
       - key: BRAND_NAME
         value: "BreachVerdict"
       - key: TRUST_PROXY
@@ -27,23 +29,7 @@ services:
         value: "60"
       - key: COOKIE_SECURE
         value: "1"
-      - key: PAYHIP_CHECKOUT_URL
-        sync: false
-      - key: PAYHIP_PRODUCT_SECRET_KEY
-        sync: false
-      - key: PAYHIP_PRODUCT_LINK
-        sync: false
-      - key: PAYHIP_API_KEY
-        sync: false
-      - key: WEBHOOK_SECRET
-        sync: false
-      - key: RESEND_API_KEY
-        sync: false
-      - key: FROM_EMAIL
-        sync: false
-      - key: SUPPORT_EMAIL
-        sync: false
-      - key: LEGAL_ENTITY_NAME
-        sync: false
       - key: PUBLIC_PREVIEW_LIMIT
         value: "3"
+    # Add SUPPORT_EMAIL, LEGAL_ENTITY_NAME, Payhip, and Resend variables
+    # in the Render Dashboard after the first healthy deploy.

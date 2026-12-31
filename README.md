@@ -395,14 +395,13 @@ cover:
 
 ## Deploy to Render
 
-`render.yaml` is included. It runs one Gunicorn worker with four threads, uses
-the always-on **Starter** plan (change to `free` only for a private test), and
-declares `DATABASE_URL`, the Payhip variables, `TRUST_PROXY=1`, and automatic
-data refresh. Set the environment variables in the Render dashboard, including
-`BRAND_NAME`, `SITE_URL`, `SUPPORT_EMAIL`, and `LEGAL_ENTITY_NAME`. Create a
-Neon PostgreSQL database and paste its connection URL into `DATABASE_URL` before
-the first production launch; otherwise Render uses the non-durable JSON fallback
-and logs a warning. Step-by-step instructions are in
+`render.yaml` is included. It runs one Gunicorn worker with four threads in the
+**Ohio** region on Render's always-on **Starter** plan (`0.5c-512mb`), generates
+`SECRET_KEY`, sets the BreachVerdict brand/site URL, and enables automatic data
+refresh. During Blueprint creation Render prompts only for **`DATABASE_URL`**;
+paste the Neon connection string there. After the first healthy deploy, add
+`SUPPORT_EMAIL`, `LEGAL_ENTITY_NAME`, Payhip, and optional Resend variables in
+the Render Dashboard. Step-by-step instructions are in
 [LAUNCH_KIT/09_DOMAIN_HOSTING_SEO.md](LAUNCH_KIT/09_DOMAIN_HOSTING_SEO.md).
 
 `/healthz` should report `status: ok`, the snapshot counts, and

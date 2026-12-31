@@ -8,7 +8,7 @@ It is intentionally iterative: finish one gate, then move to the next.
 | Decision | Recommended choice | Why |
 |---|---|---|
 | Domain | **BreachVerdict.com** | Unique, brandable, alliterative, clear to a compliance buyer, and available when checked |
-| Hosting | **Render Starter** | Always-on Flask runtime with predictable $7/month tier, native Python, managed TLS, custom domains, health checks, and the included `render.yaml` |
+| Hosting | **Render Starter** (`0.5c-512mb`) | Always-on Flask runtime with predictable $7/month tier, native Python, managed TLS, custom domains, health checks, and the included `render.yaml` |
 | Database | **Neon Free PostgreSQL** | Permanent free tier as of December 2026, enough storage/compute for license records, no credit card, works with the app's `DATABASE_URL` backend |
 | DNS | **Cloudflare DNS** | Free DNS, registrar at cost, easy CNAME/TXT records for Render and Search Console |
 | Email | **Resend** (optional) | Branded welcome/cancel messages; Payhip still sends license keys without it |
@@ -119,19 +119,18 @@ You need to do these with your own accounts and payment method:
 3. Create a **Render** account and connect GitHub. Create a Blueprint/Web
    Service from the repo. `render.yaml` supplies the build/start commands and
    the Starter plan.
-4. Set the environment variables listed in `08_LAUNCH_READINESS.md` in Render,
-   including:
-   - `BRAND_NAME=BreachVerdict`
-   - `SITE_URL=https://breachverdict.com` (or your chosen domain)
-   - `DATABASE_URL` from Neon
+4. At Blueprint creation, Render prompts only for `DATABASE_URL`; paste the
+   Neon connection string. The Blueprint generates `SECRET_KEY`, sets
+   `SITE_URL=https://breachverdict.com`, `BRAND_NAME=BreachVerdict`,
+   `TRUST_PROXY=1`, and the refresh/preview defaults.
+5. After the first healthy deploy, add these in the Render Dashboard:
    - Payhip checkout/product/API variables
    - `SUPPORT_EMAIL`, `LEGAL_ENTITY_NAME`
-   - `COOKIE_SECURE=1`, `TRUST_PROXY=1`
-   - `HHS_AUTO_REFRESH_DAYS=30`
-5. Deploy and open the generated `onrender.com` URL. Check
+   - optional `RESEND_API_KEY`, `FROM_EMAIL`
+6. Deploy and open the generated `onrender.com` URL. Check
    `/healthz` before adding the custom domain. It must show PostgreSQL,
    `durable: true`, `ok: true`, and a current HHS snapshot.
-6. Run `https://YOUR-SERVICE.onrender.com/sample-report.pdf` and a free preview
+7. Run `https://YOUR-SERVICE.onrender.com/sample-report.pdf` and a free preview
    on Anthem.
 
 If you cannot run `python app.py preflight` locally with your production
