@@ -468,7 +468,7 @@ class FlutterwaveAppTests(TempDirMixin, unittest.TestCase):
                 "DATABASE_URL": "postgresql://example/database",
                 "RESEND_API_KEY": "re_example",
                 "FROM_EMAIL": "noreply@clinic.test",
-                "COOKIE_SECURE": True,
+                "SESSION_COOKIE_SECURE": True,
                 "HHS_AUTO_REFRESH_DAYS": 30,
             },
             license_store=HealthySqlStore(),

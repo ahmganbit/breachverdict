@@ -1638,7 +1638,7 @@ def production_preflight(application):
     else:
         add("PASS", "Branded email", f"Resend configured with sender {from_email}.")
 
-    if config.get("COOKIE_SECURE"):
+    if config.get("SESSION_COOKIE_SECURE"):
         add("PASS", "Secure cookies", "Session cookies require HTTPS.")
     else:
         add(
