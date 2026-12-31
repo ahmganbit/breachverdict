@@ -64,7 +64,7 @@ class FlutterwaveModuleTests(unittest.TestCase):
                 tx_ref="bv-flw-test",
                 amount=79,
                 currency="USD",
-                redirect_url="https://vendor.example/payment/flutterwave/callback",
+                redirect_url="https://vendor.example/payment/return",
                 customer_email="buyer@clinic.test",
                 payment_plan="12345",
                 title="Test Brand Monthly",
@@ -173,25 +173,52 @@ class FlutterwaveAppTests(TempDirMixin, unittest.TestCase):
             "customer": {"email": email},
         }
 
-    def test_landing_and_checkout_form_use_flutterwave(self):
+    def test_landing_and_checkout_form_use_provider_neutral_copy(self):
         landing = self.client.get("/")
         self.assertEqual(landing.status_code, 200)
         html = landing.get_data(as_text=True)
-        self.assertIn('href="/checkout/flutterwave"', html)
-        self.assertIn("https://vendor.example/checkout/flutterwave", html)
+        self.assertIn('href="/checkout"', html)
+        self.assertIn("https://vendor.example/checkout", html)
+        self.assertNotIn("/checkout/flutterwave", html)
+        self.assertNotIn("Flutterwave", html)
         self.assertNotIn("Checkout is not connected yet", html)
 
-        form = self.client.get("/checkout/flutterwave?email=buyer@clinic.test")
+        form = self.client.get("/checkout?email=buyer@clinic.test")
         self.assertEqual(form.status_code, 200)
         form_html = form.get_data(as_text=True)
-        self.assertIn("Subscribe with Flutterwave", form_html)
+        self.assertIn("Secure checkout", form_html)
+        self.assertIn('action="/checkout"', form_html)
+        self.assertNotIn("Flutterwave", form_html)
         self.assertIn("USD 79.00", form_html)
         self.assertIn('value="buyer@clinic.test"', form_html)
         self.assertIn("noindex,nofollow", form_html)
 
-    def test_checkout_validates_email_and_redirects_to_flutterwave(self):
+        legacy = self.client.get("/checkout/flutterwave")
+        self.assertEqual(legacy.status_code, 200)
+        self.assertIn("Secure checkout", legacy.get_data(as_text=True))
+
+    def test_customer_pages_do_not_name_payment_provider(self):
+        paths = [
+            "/",
+            "/checkout",
+            "/payment/return",
+            "/privacy",
+            "/terms",
+            "/refund-policy",
+            "/llms.txt",
+        ]
+        for path in paths:
+            with self.subTest(path=path):
+                response = self.client.get(path)
+                self.assertEqual(response.status_code, 200)
+                self.assertNotIn(
+                    "flutterwave",
+                    response.get_data(as_text=True).lower(),
+                )
+
+    def test_checkout_validates_email_and_redirects_to_hosted_checkout(self):
         invalid = self.client.post(
-            "/checkout/flutterwave", data={"email": "not-an-email"}
+            "/checkout", data={"email": "not-an-email"}
         )
         self.assertEqual(invalid.status_code, 400)
         self.assertIn("valid email", invalid.get_data(as_text=True))
@@ -202,7 +229,7 @@ class FlutterwaveAppTests(TempDirMixin, unittest.TestCase):
             return_value="https://checkout.flutterwave.com/v3/hosted/pay/test-link",
         ) as create:
             response = self.client.post(
-                "/checkout/flutterwave", data={"email": "buyer@clinic.test"}
+                "/checkout", data={"email": "buyer@clinic.test"}
             )
         self.assertEqual(response.status_code, 302)
         self.assertEqual(
@@ -217,7 +244,7 @@ class FlutterwaveAppTests(TempDirMixin, unittest.TestCase):
         self.assertTrue(kwargs["tx_ref"].startswith("bv-flw-"))
         self.assertEqual(
             kwargs["redirect_url"],
-            "https://vendor.example/payment/flutterwave/callback",
+            "https://vendor.example/payment/return",
         )
 
     def test_checkout_reports_provider_failure_without_leaking_details(self):
@@ -229,13 +256,14 @@ class FlutterwaveAppTests(TempDirMixin, unittest.TestCase):
             ),
         ):
             response = self.client.post(
-                "/checkout/flutterwave", data={"email": "buyer@clinic.test"}
+                "/checkout", data={"email": "buyer@clinic.test"}
             )
         self.assertEqual(response.status_code, 503)
         html = response.get_data(as_text=True)
         self.assertIn("temporarily unavailable", html)
         self.assertNotIn("secret detail", html)
         self.assertNotIn("FLWSECK_TEST-secret", html)
+        self.assertNotIn("Flutterwave", html)
 
     def test_verified_callback_issues_key_logs_in_and_is_idempotent(self):
         tx = self.successful_transaction()
@@ -243,7 +271,7 @@ class FlutterwaveAppTests(TempDirMixin, unittest.TestCase):
             app_module.flutterwave, "verify_transaction", return_value=tx
         ) as verify:
             response = self.client.get(
-                "/payment/flutterwave/callback",
+                "/payment/return",
                 query_string={
                     "status": "successful",
                     "tx_ref": "bv-flw-test",
@@ -265,11 +293,12 @@ class FlutterwaveAppTests(TempDirMixin, unittest.TestCase):
         self.assertIn(key, success_html)
         self.assertIn("buyer@clinic.test", success_html)
         self.assertIn("noindex,nofollow", success_html)
+        self.assertNotIn("Flutterwave", success_html)
         self.assertTrue(self.client.get("/").get_data(as_text=True).count("Run screening") >= 1)
 
         with patch.object(app_module.flutterwave, "verify_transaction", return_value=tx):
             again = self.client.get(
-                "/payment/flutterwave/callback",
+                "/payment/return",
                 query_string={
                     "status": "successful",
                     "tx_ref": "bv-flw-test",
@@ -448,7 +477,7 @@ class FlutterwaveAppTests(TempDirMixin, unittest.TestCase):
         client = application.test_client()
         landing = client.get("/").get_data(as_text=True)
         self.assertIn("Checkout is not connected yet", landing)
-        checkout = client.get("/checkout/flutterwave")
+        checkout = client.get("/checkout")
         self.assertEqual(checkout.status_code, 503)
 
     def test_preflight_accepts_complete_flutterwave_configuration(self):

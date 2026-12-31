@@ -34,8 +34,8 @@ list every third-party vendor involved. Always complete full vendor due
 diligence (BAA, SOC 2, etc.).
 
 **How do I cancel?**
-Cancel anytime using the subscription cancellation link in Flutterwave's emails
-or by contacting support. Access ends when Flutterwave confirms the cancellation;
+Cancel anytime using the subscription cancellation link in your payment receipt
+emails or by contacting support. Access ends when the cancellation is processed;
 no further charges occur.
 
 **Can I get reports for multiple vendors at once?**

@@ -276,6 +276,11 @@ email, then activates a license and signs the buyer in. Flutterwave also sends
 the same successful charge by webhook (and sends renewals and cancellations that
 way). Replayed events are safe: active renewals keep the same license key. A
 `subscription.cancelled` webhook revokes only licenses issued by Flutterwave.
+Customer-facing pages and emails use provider-neutral "secure card checkout /
+payment processor" wording, and the public URLs are `/checkout` and
+`/payment/return`. The provider-prefixed routes remain as compatibility aliases.
+Flutterwave's own hosted checkout page and emails still carry Flutterwave
+branding (and the merchant display name from the Flutterwave account).
 
 ### Legacy Payhip fallback (optional)
 
@@ -511,8 +516,8 @@ for an MVP.
 | `/logout` | POST | Session | Clear the session |
 | `/scan` | POST | Active license | Scan vendor JSON; returns result and a PDF URL |
 | `/download/<filename>` | GET | Active license + report owner | Download a generated PDF |
-| `/checkout/flutterwave` | GET, POST | None | Collect buyer email and create a Flutterwave hosted checkout |
-| `/payment/flutterwave/callback` | GET | Verified transaction | Confirm the payment, issue/retain a license, and sign the buyer in |
+| `/checkout` | GET, POST | None | Collect buyer email and create a hosted card checkout (`/checkout/flutterwave` is a compatibility alias) |
+| `/payment/return` | GET | Verified transaction | Confirm the payment, issue/retain a license, and sign the buyer in (`/payment/flutterwave/callback` remains an alias) |
 | `/payment/success` | GET | Signed-in buyer session | Show the issued license key once after purchase |
 | `/flutterwave-webhook` | POST | `verif-hash` header | Verified charges, renewals, and subscription cancellations |
 | `/payhip-webhook` | POST | Payhip signature or query secret | Paid / refund / subscription lifecycle events |

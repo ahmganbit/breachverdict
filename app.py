@@ -312,7 +312,7 @@ def create_app(config=None, scanner=None, license_store=None):
 
     def active_checkout_url() -> str:
         if billing_provider_name() == "flutterwave":
-            return url_for("flutterwave_checkout") if flutterwave_configured() else ""
+            return url_for("checkout") if flutterwave_configured() else ""
         return _configured_url(app.config.get("PAYHIP_CHECKOUT_URL"))
 
     def build_structured_data() -> dict:
@@ -596,7 +596,7 @@ def create_app(config=None, scanner=None, license_store=None):
 
     def _flutterwave_payment_problem(transaction: dict, expected_ref: str = "") -> str:
         if not isinstance(transaction, dict):
-            return "Flutterwave returned no transaction."
+            return "No transaction was returned."
         if str(transaction.get("status") or "").strip().lower() != "successful":
             return "Payment was not successful."
         currency = str(transaction.get("currency") or "").strip().upper()
@@ -621,7 +621,7 @@ def create_app(config=None, scanner=None, license_store=None):
         if not session.get("licensed"):
             return None
         if (
-            request.path.startswith(("/payhip-", "/flutterwave-", "/checkout/", "/payment/"))
+            request.path.startswith(("/payhip-", "/flutterwave-", "/checkout", "/payment/"))
             or request.path
             in {
                 "/healthz",
@@ -652,6 +652,11 @@ def create_app(config=None, scanner=None, license_store=None):
         if session.get("licensed"):
             return render_template("scanner.html", vendor_types=VENDOR_TYPES)
         return render_template("landing.html", email="")
+
+    @app.route("/checkout", methods=["GET", "POST"])
+    def checkout():
+        """Customer-facing checkout URL without the payment provider name."""
+        return flutterwave_checkout()
 
     @app.route("/checkout/flutterwave", methods=["GET", "POST"])
     def flutterwave_checkout():
@@ -690,7 +695,7 @@ def create_app(config=None, scanner=None, license_store=None):
         tx_ref = "bv-flw-" + secrets.token_hex(12)
         redirect_url = (
             site_base_url().rstrip("/")
-            + url_for("flutterwave_callback")
+            + url_for("payment_return")
         )
         try:
             link = flutterwave.create_checkout(
@@ -712,16 +717,21 @@ def create_app(config=None, scanner=None, license_store=None):
                     "payment_result.html",
                     heading="Checkout is temporarily unavailable",
                     message=(
-                        "We could not start the secure Flutterwave checkout. "
+                        "We could not start the secure checkout. "
                         "Please try again shortly."
                     ),
                     reference=tx_ref,
-                    action_url=url_for("flutterwave_checkout"),
+                    action_url=url_for("checkout"),
                     action_label="Try checkout again",
                 ),
                 503 if exc.retryable else 502,
             )
         return redirect(link)
+
+    @app.get("/payment/return")
+    def payment_return():
+        """Customer-facing payment return URL without the provider name."""
+        return flutterwave_callback()
 
     @app.get("/payment/flutterwave/callback")
     def flutterwave_callback():
@@ -738,11 +748,11 @@ def create_app(config=None, scanner=None, license_store=None):
                 "payment_result.html",
                 heading="Payment was not completed",
                 message=(
-                    "Flutterwave did not confirm a completed payment. No new "
+                    "We did not receive a completed payment confirmation. No new "
                     "subscription was activated. You can return and try again."
                 ),
                 reference=tx_ref,
-                action_url=url_for("flutterwave_checkout"),
+                action_url=url_for("checkout"),
                 action_label="Try checkout again",
             )
         try:
@@ -757,9 +767,9 @@ def create_app(config=None, scanner=None, license_store=None):
                     "payment_result.html",
                     heading="We could not verify the payment yet",
                     message=(
-                        "Flutterwave has not confirmed the final transaction state. "
-                        "If you were charged, access will activate automatically when "
-                        "their webhook is verified. Contact support with your reference."
+                        "We have not received the final payment confirmation yet. "
+                        "If you were charged, access will activate automatically "
+                        "when it arrives. Contact support with your reference."
                     ),
                     reference=tx_ref,
                     action_url=url_for("index"),
@@ -983,7 +993,7 @@ def create_app(config=None, scanner=None, license_store=None):
             "Disallow: /logout",
             "Disallow: /payhip-",
             "Disallow: /flutterwave-",
-            "Disallow: /checkout/",
+            "Disallow: /checkout",
             "Disallow: /payment/",
             "Disallow: /healthz",
             "Disallow: /test-scraper",
@@ -1064,7 +1074,8 @@ dossier.
 
 - Free preview: up to {int(app.config.get('PUBLIC_PREVIEW_LIMIT') or 0)} headline scans per browser session per UTC day.
 - Paid subscription: ${price}/month for unlimited full scans and PDF reports.
-- Checkout and recurring card billing are handled through Flutterwave.
+- Checkout and recurring card billing are handled by a secure third-party
+  payment processor.
 - License keys are delivered on the purchase confirmation page and by email when configured.
 
 ## Important limitations

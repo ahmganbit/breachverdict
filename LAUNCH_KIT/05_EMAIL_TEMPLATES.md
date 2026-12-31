@@ -1,8 +1,8 @@
 # Customer Email Templates
 
 (The app auto-sends basic welcome and cancellation emails when Resend is
-configured. Use these as upgraded Resend HTML templates. Flutterwave also sends
-its own payment receipts and subscription notices.)
+configured. Use these as upgraded Resend HTML templates. Your payment processor
+also sends its own payment receipts and subscription notices.)
 
 ## Welcome (Resend license-key email upgrade)
 
@@ -41,16 +41,16 @@ reply telling me why would genuinely help.
 
 ## Manual payment reminder (not automated by the app)
 
-The current app does not implement a payment_failed handler. Flutterwave retries
-failed subscription charges automatically. Use this copy only as a manual
-reminder after Flutterwave reports a failed renewal.
+The current app does not implement a payment_failed handler. The payment
+processor retries failed subscription charges automatically. Use this copy only
+as a manual reminder after the processor reports a failed renewal.
 
 Subject: Action needed: payment failed
 
 Hi,
 
 We couldn't process your payment for BreachVerdict.
-Please update your payment method using the link in Flutterwave's email or
-contact support to keep your access.
+Please update your payment method using the link in your payment receipt or
+subscription email, or contact support to keep your access.
 
 — [Your Name]

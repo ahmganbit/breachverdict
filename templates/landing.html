@@ -221,12 +221,12 @@
         <section class="glass activation-card" id="activate">
             <span class="eyebrow">License access</span>
             <h2>Already purchased?</h2>
-            <p>Enter the email and license key from your purchase.</p>
+            <p>Enter your purchase email and the license key shown after checkout.</p>
             <form method="POST" action="{{ url_for('activate') }}">
                 <label for="activation-email">Purchase email</label>
                 <input id="activation-email" type="email" name="email" value="{{ email }}" placeholder="you@clinic.example" autocomplete="email" required>
                 <label for="activation-key">License key</label>
-                <input id="activation-key" type="text" name="license_key" placeholder="License key from your purchase email" autocomplete="off" required>
+                <input id="activation-key" type="text" name="license_key" placeholder="License key from your confirmation page" autocomplete="off" required>
                 <button class="btn btn-primary activation-submit" type="submit">Activate license</button>
             </form>
         </section>

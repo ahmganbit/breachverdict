@@ -1,28 +1,29 @@
 {% extends "_billing_base.html" %}
-{% block title %}Subscribe with Flutterwave{% endblock %}
+{% block title %}Secure checkout{% endblock %}
 {% block content %}
 <span class="eyebrow">Secure subscription</span>
 <h1>Start unlimited screening</h1>
 <p>Unlimited full vendor screens, evidence-backed results, and branded PDF reports for <strong>{{ currency }} {{ "%.2f"|format(price) }}/month</strong>.</p>
 
 <div class="billing-summary">
-    <strong>Flutterwave monthly card subscription</strong>
+    <strong>Monthly card subscription</strong>
     <ul>
         <li>Unlimited full vendor scans while your subscription is active</li>
         <li>Automatic monthly renewal on your card until cancelled</li>
-        <li>Flutterwave emails your receipt and a subscription cancellation link</li>
+        <li>Receipts and a subscription cancellation link are sent to your email</li>
     </ul>
 </div>
 
 {% if error %}<div class="error" role="alert">{{ error }}</div>{% endif %}
 
-<form method="POST" action="{{ url_for('flutterwave_checkout') }}">
-    <label for="checkout-email">Email for your license key and receipts</label>
+<form method="POST" action="{{ url_for('checkout') }}">
+    <label for="checkout-email">Email for your license and receipts</label>
     <input id="checkout-email" type="email" name="email" value="{{ email }}" placeholder="you@clinic.example" autocomplete="email" required>
     <button class="btn btn-primary" type="submit">Continue to secure checkout</button>
 </form>
 
-<p class="small-caption">You'll be redirected to Flutterwave's secure checkout to enter your card details. We do not receive or store your full card number.</p>
+<p class="small-caption">You'll be redirected to a secure checkout page to enter your card details. We do not receive or store your full card number.</p>
+<p class="small-caption">After payment, your license key appears on the confirmation page and your account is signed in.</p>
 <p class="small-caption">By subscribing you agree to our <a href="{{ url_for('terms') }}">Terms</a> and <a href="{{ url_for('refund_policy') }}">Refund Policy</a>. Need help? {% if support_email %}<a href="mailto:{{ support_email }}">{{ support_email }}</a>{% else %}Contact support from the email on your receipt.{% endif %}</p>
 <p><a href="{{ url_for('index') }}">← Back to {{ brand_name }}</a></p>
 {% endblock %}
