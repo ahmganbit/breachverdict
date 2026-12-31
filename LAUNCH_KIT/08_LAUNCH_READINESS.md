@@ -19,20 +19,24 @@ card payment followed by one cancelled subscription that correctly loses access.
 
 | Service | What to create | Value to keep |
 |---|---|---|
-| Payhip | $79/month subscription product; enable license keys | Checkout URL, product link/key, product secret key, developer API key |
+| Flutterwave | Monthly payment plan for card subscriptions | Secret key, payment plan ID, webhook secret hash |
 | PostgreSQL | Neon, Supabase, or Render PostgreSQL | `DATABASE_URL` including `sslmode=require` |
 | Hosting | Render Starter ($7/mo) recommended, or Railway Hobby ($5 minimum usage) | Deployed URL |
 | Domain/email | Domain and a monitored support mailbox | Public app URL and `SUPPORT_EMAIL` |
 | Resend (optional but recommended) | Verified sender/domain | `RESEND_API_KEY`, `FROM_EMAIL` |
 
-Payhip setup:
+Flutterwave setup:
 
-1. Product type: subscription, $79/month.
-2. Enable license keys so Payhip emails each buyer a key.
-3. Set the Payhip webhook URL to `https://YOUR-APP/payhip-webhook`.
-4. Enable **paid**, **refunded**, **subscription.created**, and
-   **subscription.deleted**.
-5. Copy the product secret and the developer API key into the app environment.
+1. Copy the API secret key from Flutterwave dashboard → Settings → API Keys.
+2. Set `FLUTTERWAVE_CURRENCY=USD` and `FLUTTERWAVE_AMOUNT=79` (or your chosen price).
+3. Run `python app.py create-flutterwave-plan` and save the printed plan ID.
+4. Set the Flutterwave webhook URL to `https://YOUR-APP/flutterwave-webhook` and
+   configure a random secret hash.
+5. Set `FLUTTERWAVE_SECRET_KEY`, `FLUTTERWAVE_PAYMENT_PLAN_ID`,
+   `FLUTTERWAVE_WEBHOOK_SECRET`, and `BILLING_PROVIDER=flutterwave` in Render.
+6. Flutterwave handles card data and renewals; BreachVerdict issues the license
+   key after server-side transaction verification. Configure Resend for emailed
+   keys; otherwise the key is shown on the purchase success page only.
 
 ## 2. Configure hosting environment variables
 
@@ -51,10 +55,12 @@ Required for a real launch:
 |---|---|
 | `SECRET_KEY` | Long random value; changing it logs everyone out |
 | `DATABASE_URL` | PostgreSQL connection string; do not leave this on the JSON fallback in production |
-| `PAYHIP_CHECKOUT_URL` | Public $79/month product URL |
-| `PAYHIP_PRODUCT_SECRET_KEY` | Enables live license activation |
-| `PAYHIP_PRODUCT_LINK` | Product key; recommended to prevent cross-product activation |
-| `PAYHIP_API_KEY` | Verifies Payhip webhook signatures |
+| `BILLING_PROVIDER` | `flutterwave` for the active BreachVerdict checkout |
+| `FLUTTERWAVE_SECRET_KEY` | Server-side Flutterwave secret key |
+| `FLUTTERWAVE_PAYMENT_PLAN_ID` | Monthly Flutterwave payment plan ID |
+| `FLUTTERWAVE_WEBHOOK_SECRET` | Secret hash checked against `verif-hash` |
+| `FLUTTERWAVE_CURRENCY` | Plan currency (default `USD`) |
+| `FLUTTERWAVE_AMOUNT` | Monthly plan amount (defaults to `MONTHLY_PRICE_USD`) |
 | `SUPPORT_EMAIL` | Shown on landing, legal pages, and support links |
 | `LEGAL_ENTITY_NAME` | Your legal entity on policy pages |
 | `COOKIE_SECURE=1` | Required once the app is served over HTTPS |
@@ -66,7 +72,7 @@ Recommended:
 
 | Variable | Notes |
 |---|---|
-| `RESEND_API_KEY` and `FROM_EMAIL` | Sends welcome/cancellation email; without these, app emails are simulated and logged |
+| `RESEND_API_KEY` and `FROM_EMAIL` | Sends the license key and cancellation emails; without these, the key is shown only on the purchase success page and app emails are simulated |
 | `HHS_AUTO_REFRESH_DAYS=30` | Keeps HHS data fresh automatically |
 | `HHS_REFRESH_RETRY_MINUTES=60` | Backoff after a failed refresh |
 
@@ -108,23 +114,24 @@ restarted with it. Do not take payment until it reports `postgres` and
 
 Use your own card and do not skip this:
 
-- [ ] Buy the Payhip product with a real card.
-- [ ] Confirm Payhip's license-key email arrives.
+- [ ] Buy the Flutterwave plan with a real card.
+- [ ] Confirm the success page shows the license key and signs you in; confirm the Resend email if configured.
 - [ ] Activate at `https://YOUR-APP` with the purchase email + key.
 - [ ] Run a free preview on `Anthem` before signing in; see the headline result.
 - [ ] Sign in and run a full `Anthem` scan; see the named entities and report.
 - [ ] Download the PDF and open both pages.
-- [ ] Cancel from Payhip and confirm the `subscription.deleted` webhook revokes
-      access. Wait for Payhip's delivery, then reload `/scan` or the app.
+- [ ] Cancel the Flutterwave subscription and confirm the `subscription.cancelled`
+      webhook revokes access. Wait for Flutterwave's delivery, then reload `/scan`
+      or the app.
 - [ ] Resubscribe. Confirm a new payment event/new key restores access. Do not
       reuse a cancelled key as your reactivation test; the app blocks that on
       purpose.
 - [ ] Check `/healthz` again after each step.
 - [ ] Follow `09_DOMAIN_HOSTING_SEO.md` for domain/DNS and the free/paid hosting choice.
 
-If the webhook does not arrive, check the Payhip webhook URL, the selected
-events, and `PAYHIP_API_KEY`. The endpoint must return HTTP 200. Payhip retries
-non-200 responses for up to three hours.
+If the webhook does not arrive, check the Flutterwave webhook URL and
+`FLUTTERWAVE_WEBHOOK_SECRET`. The endpoint must return HTTP 200. Flutterwave can
+retry failed deliveries.
 
 ## 5. Complete legal and trust review
 
@@ -132,9 +139,9 @@ non-200 responses for up to three hours.
       for your entity and jurisdiction.
 - [ ] Set `LEGAL_ENTITY_NAME` to your real legal entity. The default is a
       generic description, not a substitute for a legal name.
-- [ ] Confirm the provider list (Payhip, host, PostgreSQL provider, Resend)
+- [ ] Confirm the provider list (Flutterwave, host, PostgreSQL provider, Resend)
       matches what you actually deploy.
-- [ ] Link Payhip checkout to your terms/refund policy if Payhip requires it.
+- [ ] Link your Flutterwave checkout to your terms/refund policy where required.
 - [ ] Confirm the 14-day first-month refund process is something you can
       actually administer.
 - [ ] Keep patient data out: the tool is for vendor/organization names only.
@@ -146,8 +153,8 @@ compliant” anywhere; the product is a screening aid.
 
 - [ ] Point a custom domain at the deployed app; do not send paid traffic to a
       raw Render URL.
-- [ ] Verify the domain in Resend and add SPF/DKIM as directed, or leave email
-      simulated and let Payhip handle license-key email.
+- [ ] Verify the domain in Resend and add SPF/DKIM as directed. Without Resend,
+      the license key is shown only on the purchase success page.
 - [ ] Before outreach, use an always-on instance or warm the app; Render's free
       tier sleeps and a 30–60 second first load hurts trust.
 - [ ] Open the site on a phone and run one preview and one activation/login.

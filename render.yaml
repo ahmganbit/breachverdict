@@ -23,6 +23,18 @@ services:
         value: "1"
       - key: MONTHLY_PRICE_USD
         value: "79"
+      - key: BILLING_PROVIDER
+        value: "flutterwave"
+      - key: FLUTTERWAVE_CURRENCY
+        value: "USD"
+      - key: FLUTTERWAVE_AMOUNT
+        value: "79"
+      - key: FLUTTERWAVE_SECRET_KEY
+        sync: false
+      - key: FLUTTERWAVE_WEBHOOK_SECRET
+        sync: false
+      - key: FLUTTERWAVE_PAYMENT_PLAN_ID
+        sync: false
       - key: HHS_AUTO_REFRESH_DAYS
         value: "30"
       - key: HHS_REFRESH_RETRY_MINUTES
@@ -31,5 +43,5 @@ services:
         value: "1"
       - key: PUBLIC_PREVIEW_LIMIT
         value: "3"
-    # Add SUPPORT_EMAIL, LEGAL_ENTITY_NAME, Payhip, and Resend variables
-    # in the Render Dashboard after the first healthy deploy.
+    # Add SUPPORT_EMAIL, LEGAL_ENTITY_NAME, the Flutterwave secret/plan values,
+    # and optional Resend variables in the Render Dashboard after deploy.

@@ -1,7 +1,7 @@
 # 30-Day Launch Plan
 
 ## Week 1 — Soft Launch
-- Deploy live, wire Payhip, test purchase flow end-to-end
+- Deploy live, wire Flutterwave, test purchase flow end-to-end
 - Post founder story in 1-2 places only (r/healthIT + LinkedIn), linking the free preview
 - Build a 30-prospect list and send the first 10 personalized free-preview messages
 - Goal: 5 real conversations and 3 pieces of feedback

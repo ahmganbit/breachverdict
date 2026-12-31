@@ -7,26 +7,27 @@
 - [ ] Refresh the HHS snapshot with `python breach_data.py --refresh`
 - [ ] Push code to GitHub
 - [ ] Create a Neon/Supabase PostgreSQL database and copy its `DATABASE_URL`
-- [ ] Set all secrets, `DATABASE_URL`, and Payhip variables in the Render dashboard
+- [ ] Set all secrets, `DATABASE_URL`, and Flutterwave variables in the Render dashboard
 - [ ] Deploy to Render Starter (always-on) for production; use free only for a private test
 - [ ] Visit `/healthz` — confirm `status: ok`, expected HHS snapshot counts, and `licenses.durable: true`
 - [ ] Visit `/test-scraper` — confirm Anthem is found and FakeVendor123 is not
 - [ ] Run 5 test vendor scans, download PDFs, check formatting
 - [ ] Run the public free preview and open the sample report from the landing page
 - [ ] Have privacy, terms, and refund pages reviewed; set `LEGAL_ENTITY_NAME` and `SUPPORT_EMAIL`
-- [ ] Set `PAYHIP_CHECKOUT_URL` and `SUPPORT_EMAIL`
+- [ ] Set `SUPPORT_EMAIL` and `LEGAL_ENTITY_NAME`
 
 ## Phase 2: Payments (Day 1, ~1 hour)
-- [ ] Create Payhip subscription product ($79/month)
-- [ ] Enable license key emails (Payhip → Product → License Keys)
-- [ ] Set `PAYHIP_PRODUCT_SECRET_KEY` and optional `PAYHIP_PRODUCT_LINK`
-- [ ] In Payhip developer settings, point one webhook URL at `/payhip-webhook`
-- [ ] Enable paid, refunded, subscription.created, and subscription.deleted events
-- [ ] Set `PAYHIP_API_KEY` so the app verifies Payhip webhook signatures
-- [ ] Buy your own product with a real card
-- [ ] Confirm welcome email arrives, license activates the tool
-- [ ] Cancel from Payhip, confirm the subscription.deleted webhook revokes access
-- [ ] Resubscribe, confirm access restored
+- [ ] In Flutterwave, copy the API secret key into `FLUTTERWAVE_SECRET_KEY`
+- [ ] Set `FLUTTERWAVE_CURRENCY=USD` and `FLUTTERWAVE_AMOUNT=79`
+- [ ] Run `python app.py create-flutterwave-plan` and set `FLUTTERWAVE_PAYMENT_PLAN_ID`
+- [ ] In Flutterwave webhooks, point the URL at `https://breachverdict.com/flutterwave-webhook`
+- [ ] Set a random webhook secret hash in Flutterwave and `FLUTTERWAVE_WEBHOOK_SECRET`
+- [ ] Set `BILLING_PROVIDER=flutterwave` and configure `SUPPORT_EMAIL` / `LEGAL_ENTITY_NAME`
+- [ ] Optionally configure Resend (`RESEND_API_KEY`, `FROM_EMAIL`) for emailed license keys
+- [ ] Buy your own product with a real card in Flutterwave test mode first
+- [ ] Confirm the checkout redirects back, issues a license key, and signs you in
+- [ ] Cancel the test subscription and confirm `subscription.cancelled` revokes access
+- [ ] Resubscribe and confirm access is restored
 
 ## Phase 3: Pre-Launch (Day 2-3)
 - [ ] Buy `BreachVerdict.com` or the chosen alternative and point it at Render using guide 09

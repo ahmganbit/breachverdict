@@ -1,9 +1,10 @@
 # Customer Email Templates
 
-(The app auto-sends basic welcome and cancellation emails. Use these as
-upgraded Payhip templates or Resend HTML upgrades.)
+(The app auto-sends basic welcome and cancellation emails when Resend is
+configured. Use these as upgraded Resend HTML templates. Flutterwave also sends
+its own payment receipts and subscription notices.)
 
-## Welcome (Payhip License Key email — paste into Payhip settings)
+## Welcome (Resend license-key email upgrade)
 
 Subject: Your BreachVerdict License
 
@@ -29,7 +30,7 @@ Subject: Your BreachVerdict access has ended
 Hi,
 
 Your subscription has been cancelled. Your access ends immediately.
-You can reactivate anytime from your Payhip account.
+You can reactivate anytime by starting a new subscription.
 
 Thanks for trying the tool — if anything pushed you away, a one-line
 reply telling me why would genuinely help.
@@ -40,15 +41,16 @@ reply telling me why would genuinely help.
 
 ## Manual payment reminder (not automated by the app)
 
-The current app does not receive a payment_failed webhook event from Payhip.
-Use this copy only as a manual reminder if a subscription payment fails.
+The current app does not implement a payment_failed handler. Flutterwave retries
+failed subscription charges automatically. Use this copy only as a manual
+reminder after Flutterwave reports a failed renewal.
 
 Subject: Action needed: payment failed
 
 Hi,
 
 We couldn't process your payment for BreachVerdict.
-Please update your card in your Payhip dashboard to keep your access:
-https://payhip.com/dashboard
+Please update your payment method using the link in Flutterwave's email or
+contact support to keep your access.
 
 — [Your Name]

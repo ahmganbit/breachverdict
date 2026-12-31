@@ -1,0 +1,40 @@
+{% extends "_billing_base.html" %}
+{% block title %}Subscription active{% endblock %}
+{% block content %}
+<span class="eyebrow">Access activated</span>
+<h1>You're in.</h1>
+<p>Payment confirmed for <strong>{{ customer_email }}</strong>. Your {{ brand_name }} license is active and you are signed in.</p>
+
+<div class="license-box">
+    <span>Your license key</span>
+    <code id="license-key">{{ license_key }}</code>
+    <button type="button" class="btn btn-primary copy-key" id="copy-key">Copy license key</button>
+</div>
+
+<p>Save this key in a secure place. To sign in on another device, enter your purchase email and this license key on the home page. We also email the key when branded email delivery is configured; if you don't receive it, contact support.</p>
+
+<div class="billing-actions">
+    <a class="btn btn-primary" href="{{ url_for('index') }}">Open screening dashboard</a>
+    <a class="btn" href="{{ url_for('privacy') }}">Privacy</a>
+</div>
+
+<p class="small-caption">Your Flutterwave card subscription renews monthly until cancelled. Use the cancellation link in Flutterwave's subscription emails or contact support. Cancellation stops future renewals; access ends when Flutterwave confirms cancellation.</p>
+{% endblock %}
+{% block head %}
+<script>
+document.addEventListener("DOMContentLoaded", () => {
+    const button = document.getElementById("copy-key");
+    const keyEl = document.getElementById("license-key");
+    if (!button || !keyEl) return;
+    button.addEventListener("click", async () => {
+        try {
+            await navigator.clipboard.writeText(keyEl.textContent.trim());
+            button.textContent = "Copied";
+            setTimeout(() => { button.textContent = "Copy license key"; }, 1600);
+        } catch (err) {
+            button.textContent = "Select and copy the key above";
+        }
+    });
+});
+</script>
+{% endblock %}

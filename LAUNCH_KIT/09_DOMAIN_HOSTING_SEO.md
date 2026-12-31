@@ -11,11 +11,12 @@ It is intentionally iterative: finish one gate, then move to the next.
 | Hosting | **Render Starter** (`0.5c-512mb`) | Always-on Flask runtime with predictable $7/month tier, native Python, managed TLS, custom domains, health checks, and the included `render.yaml` |
 | Database | **Neon Free PostgreSQL** | Permanent free tier as of December 2026, enough storage/compute for license records, no credit card, works with the app's `DATABASE_URL` backend |
 | DNS | **Cloudflare DNS** | Free DNS, registrar at cost, easy CNAME/TXT records for Render and Search Console |
-| Email | **Resend** (optional) | Branded welcome/cancel messages; Payhip still sends license keys without it |
+| Email | **Resend** (recommended) | Branded welcome/cancel messages and emailed license keys; without it the key is shown only on the purchase success page |
 
 Estimated fixed cost before traffic: **~$7/month for Render Starter** plus
-**~$10–15/year for the domain**. Neon Free and Payhip have no fixed monthly
-requirement on the free plans used here. Domain/registrar prices vary by
+**~$10–15/year for the domain**. Neon Free has no fixed monthly requirement on
+the free plan used here; Flutterwave charges transaction fees on payments.
+Domain/registrar prices vary by
 promotion, renewal date, and taxes.
 
 ## 1. Domain choice
@@ -124,7 +125,7 @@ You need to do these with your own accounts and payment method:
    `SITE_URL=https://breachverdict.com`, `BRAND_NAME=BreachVerdict`,
    `TRUST_PROXY=1`, and the refresh/preview defaults.
 5. After the first healthy deploy, add these in the Render Dashboard:
-   - Payhip checkout/product/API variables
+   - Flutterwave variables (`FLUTTERWAVE_SECRET_KEY`, `FLUTTERWAVE_PAYMENT_PLAN_ID`, `FLUTTERWAVE_WEBHOOK_SECRET`, `FLUTTERWAVE_CURRENCY`, `FLUTTERWAVE_AMOUNT`, `BILLING_PROVIDER=flutterwave`)
    - `SUPPORT_EMAIL`, `LEGAL_ENTITY_NAME`
    - optional `RESEND_API_KEY`, `FROM_EMAIL`
 6. Deploy and open the generated `onrender.com` URL. Check
@@ -201,7 +202,7 @@ What you must do after the domain is live:
    - “how to check a vendor against the HHS breach portal”
    Record whether the brand is mentioned/cited and which competitors appear.
 5. **Entity consistency** — use the same brand name, description, and URL on your
-   LinkedIn company page/founder profile, GitHub README, social bios, Payhip
+  LinkedIn company page/founder profile, GitHub README, social bios, Flutterwave
    product page, and directory listings. That helps search and AI systems
    associate the entity with the domain.
 6. **Publish original, useful pages on the same domain** (after launch):
@@ -258,7 +259,7 @@ Structured data remains useful for eligibility for rich results.
 
 ### Gate D — Payment
 
-- [ ] Payhip webhook set to `https://breachverdict.com/payhip-webhook`.
+- [ ] Flutterwave webhook set to `https://breachverdict.com/flutterwave-webhook` with a secret hash.
 - [ ] Real purchase → activation → full scan → PDF → cancel → revival tested.
 
 ### Gate E — Search and AI discovery

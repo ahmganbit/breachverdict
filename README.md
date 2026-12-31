@@ -9,11 +9,12 @@ A working Flask application for screening a healthcare vendor against the public
 HHS Office for Civil Rights (OCR) breach report list, then exporting a PDF
 report for vendor due-diligence files.
 
-The package now includes a real official-data snapshot with automatic
-staleness-based refresh, optional durable PostgreSQL license storage, Payhip
-license verification and webhook handling, report ownership checks, and an
-end-to-end test suite. The supplied version could not find Anthem in the HHS
-data; the current version returns 11 matching reports.
+The package includes a real official-data snapshot with automatic
+staleness-based refresh, durable PostgreSQL license storage, **Flutterwave**
+monthly card subscriptions with verified webhooks and self-issued license keys,
+optional legacy Payhip support, report ownership checks, and an end-to-end test
+suite. The supplied version could not find Anthem in the HHS data; the current
+version returns 11 matching reports.
 
 ## What works
 
@@ -26,17 +27,17 @@ data; the current version returns 11 matching reports.
 - **No-risk preview** — a public landing-page scan gives a free headline score
   and matching-report count (three per day per browser session). A full sample
   PDF is linked directly from the landing page.
-- **Durable license gate** — live Payhip v2 license verification when
-  configured, a JSON file for local development, or PostgreSQL when
-  `DATABASE_URL` is set. Subscription state survives redeploys and multiple
-  webhook/worker processes.
+- **Durable license gate** — Flutterwave purchases issue BreachVerdict license
+  keys into PostgreSQL when `DATABASE_URL` is set, with a JSON file for local
+  development. Legacy Payhip v2 verification remains optional.
 - **Automatic data freshness** — if the bundled HHS snapshot is older than 30
   days, the app starts one background refresh while continuing to serve the
   last good snapshot. Failed refreshes back off for an hour instead of
   hammering HHS.
-- **Payhip webhooks** — SHA-256 signature verification, paid/activation,
-  cancellation, subscription deletion, and full-refund handling. Webhooks fail
-  closed if no secret is configured.
+- **Flutterwave subscriptions** — hosted checkout for a native monthly card
+  payment plan, server-side transaction verification, `verif-hash` webhook
+  authentication, automatic license issuance, renewal idempotency, and
+  cancellation revocation. Legacy Payhip webhook handling remains in place.
 - **Branded PDF reports** — safely generated filenames, escaped report text,
   and per-session ownership checks on downloads.
 - **Hardened browser flow** — input validation, safe DOM rendering of vendor
@@ -124,8 +125,10 @@ Omit `--key` to generate a random one. The command prints the key. Sign in with
 that email and key at <http://127.0.0.1:5000>. The running server notices
 licenses written by the CLI without a restart.
 
-Local licenses are used only when `PAYHIP_PRODUCT_SECRET_KEY` is not configured.
-When that variable is set, activation is verified live with Payhip instead.
+Locally issued licenses, including keys created by verified Flutterwave
+purchases, are verified against the license store by email and key. When
+`PAYHIP_PRODUCT_SECRET_KEY` is configured, non-local legacy Payhip keys are also
+verified live with Payhip.
 
 To use a different license file or report directory:
 
@@ -237,10 +240,49 @@ The refreshed file lives on the app instance's filesystem, so it survives for
 that instance's lifetime and is replaced on redeploy by the repository snapshot;
 if that snapshot is already stale, the first request starts a new refresh.
 
-## Payhip setup
+## Flutterwave setup (active billing provider)
 
-The app integrates with Payhip's **v2 license keys** and current webhook
-events. It does not use the legacy v1 license endpoint.
+Set `BILLING_PROVIDER=flutterwave`. Flutterwave Checkout collects card details
+and a native monthly payment plan handles renewals. BreachVerdict never stores
+full card numbers and issues its own license key after verifying the payment.
+
+1. In the Flutterwave dashboard, open **Settings → API Keys** and copy the
+   **secret key** (start with `FLWSECK_TEST-` in test mode). Set
+   `FLUTTERWAVE_SECRET_KEY` on the server. Never put it in front-end code or Git.
+2. Set `FLUTTERWAVE_CURRENCY` (default `USD`) and `FLUTTERWAVE_AMOUNT` (defaults
+   to `MONTHLY_PRICE_USD`, 79). The example is 79 USD per month.
+3. Create the monthly plan with the configured key:
+
+   ```powershell
+   python app.py create-flutterwave-plan
+   ```
+
+   Copy the printed **Plan ID** into `FLUTTERWAVE_PAYMENT_PLAN_ID`.
+4. In **Settings → Webhooks**, set the URL to
+   `https://breachverdict.com/flutterwave-webhook`. Set a random **secret hash**
+   in the dashboard and the same value as `FLUTTERWAVE_WEBHOOK_SECRET`.
+5. Enable Flutterwave webhook retries if available. The handler accepts
+   `charge.completed` and `subscription.cancelled`, verifies the `verif-hash`
+   header, and re-queries the transaction before granting or renewing access.
+6. Configure `SUPPORT_EMAIL` and `LEGAL_ENTITY_NAME`. For emailed license keys
+   and cancellation notices, configure `RESEND_API_KEY` and a verified
+   `FROM_EMAIL`. Without Resend, the key is shown once on the purchase success
+   page and application emails are logged as simulated.
+
+Checkout flow: the landing page collects only an email, creates a unique
+`bv-flw-...` reference, and redirects to Flutterwave. The callback verifies the
+transaction ID server-side, checks the amount, currency, reference, and customer
+email, then activates a license and signs the buyer in. Flutterwave also sends
+the same successful charge by webhook (and sends renewals and cancellations that
+way). Replayed events are safe: active renewals keep the same license key. A
+`subscription.cancelled` webhook revokes only licenses issued by Flutterwave.
+
+### Legacy Payhip fallback (optional)
+
+Payhip's **v2 license keys** and webhook integration remain in the code for
+backward compatibility, but Flutterwave is the active provider for BreachVerdict
+launch. Do not set Payhip variables unless you intentionally want the legacy
+fallback; set `BILLING_PROVIDER=payhip` to use it.
 
 1. Create a Payhip product and enable license keys for it.
 2. Set `PAYHIP_CHECKOUT_URL` to the public checkout URL shown on the landing
@@ -283,10 +325,16 @@ tests with mocked Payhip responses.
 | `BRAND_NAME` | Public brand shown in titles, dashboard, structured IDs, and PDFs; defaults to `BreachVerdict`. |
 | `MONTHLY_PRICE_USD` | Monthly subscription price used on the landing page and structured data; default `79`. |
 | `DATABASE_URL` | PostgreSQL connection URL. When set, licenses are stored durably in PostgreSQL instead of the local JSON file. |
-| `PAYHIP_CHECKOUT_URL` | Public product URL used by the landing-page button. If empty, the page says checkout is not connected. |
-| `PAYHIP_PRODUCT_SECRET_KEY` | Payhip product secret; enables live license verification. |
-| `PAYHIP_PRODUCT_LINK` | Optional expected Payhip product key for stricter verification. |
-| `PAYHIP_API_KEY` | Payhip API key used to verify webhook signatures. |
+| `BILLING_PROVIDER` | Set to `flutterwave` for the active checkout. If unset, Flutterwave is auto-selected when any Flutterwave setting is present; otherwise legacy Payhip. |
+| `FLUTTERWAVE_SECRET_KEY` | Flutterwave server-side API secret key. Required for checkout and transaction verification. |
+| `FLUTTERWAVE_PAYMENT_PLAN_ID` | Numeric ID of the monthly Flutterwave payment plan. |
+| `FLUTTERWAVE_WEBHOOK_SECRET` | Secret hash configured in Flutterwave webhooks; checked against the `verif-hash` header. |
+| `FLUTTERWAVE_CURRENCY` | Plan currency, a 3-letter code; default `USD`. |
+| `FLUTTERWAVE_AMOUNT` | Amount charged each month; defaults to `MONTHLY_PRICE_USD`. |
+| `PAYHIP_CHECKOUT_URL` | Legacy fallback only: Payhip product URL used by the landing-page button. |
+| `PAYHIP_PRODUCT_SECRET_KEY` | Legacy fallback only: Payhip product secret for live license verification. |
+| `PAYHIP_PRODUCT_LINK` | Legacy fallback only: expected Payhip product key. |
+| `PAYHIP_API_KEY` | Legacy fallback only: Payhip API key for webhook signatures. |
 | `WEBHOOK_SECRET` | Optional shared secret for `?secret=...` webhook URLs. |
 | `SUPPORT_EMAIL` | Support address shown in page footers and policy pages. |
 | `LEGAL_ENTITY_NAME` | Legal entity shown in policy pages; if unset they use a generic operator description. |
@@ -310,8 +358,9 @@ On PowerShell, set an environment variable for the current terminal with
 
 The app includes public `/privacy`, `/terms`, and `/refund-policy` pages, linked
 from the landing page, dashboard, and each other. They describe the actual
-architecture: Payhip handles card data, the app stores license records and
-temporary reports, and the service is not meant for patient data.
+architecture: Flutterwave handles card data and subscription billing, the app
+stores license records and temporary reports, and the service is not meant for
+patient data.
 
 These are baseline policies, not reviewed legal advice. Before taking payment:
 
@@ -319,7 +368,7 @@ These are baseline policies, not reviewed legal advice. Before taking payment:
 - Set and monitor `SUPPORT_EMAIL`.
 - Have a qualified adviser review the privacy, terms, refund, subscription, and
   governing-law provisions for your jurisdiction and business structure.
-- Confirm the provider list matches what you deploy (Payhip, your host,
+- Confirm the provider list matches what you deploy (Flutterwave, your host,
   PostgreSQL provider, Resend if used).
 - Make sure you can honor the 14-day first-month refund policy on the page.
 
@@ -362,8 +411,8 @@ After setting production environment variables, run:
 python app.py preflight
 ```
 
-The command checks `SECRET_KEY`, PostgreSQL connectivity, Payhip checkout and
-license settings, webhook authentication, support/legal settings, Resend,
+The command checks `SECRET_KEY`, PostgreSQL connectivity, the active billing
+provider's checkout, price and plan settings, webhook authentication, support/legal settings, Resend,
 secure cookies, HHS snapshot freshness, refresh settings, and report-directory
 access. It exits non-zero if any `FAIL` remains. Use `WARN` items as a final
 review list, not automatic blockers.
@@ -383,6 +432,9 @@ cover:
 - local license persistence and cross-process refresh;
 - SQL license persistence, reactivation, and factory selection for PostgreSQL vs JSON;
 - live Payhip verification success, rejection, and service outages;
+- Flutterwave plan/checkout payloads, transaction verification, signed webhook
+  activation, idempotent renewals, amount/currency/reference checks, and
+  cancellation revocation;
 - blocking live reactivation of a locally cancelled license;
 - webhook fail-closed behavior, signatures, cancellation, and refunds;
 - authenticated scan and PDF download, PDF file validity, and report ownership;
@@ -397,11 +449,13 @@ cover:
 
 `render.yaml` is included. It runs one Gunicorn worker with four threads in the
 **Ohio** region on Render's always-on **Starter** plan (`0.5c-512mb`), generates
-`SECRET_KEY`, sets the BreachVerdict brand/site URL, and enables automatic data
-refresh. During Blueprint creation Render prompts only for **`DATABASE_URL`**;
-paste the Neon connection string there. After the first healthy deploy, add
-`SUPPORT_EMAIL`, `LEGAL_ENTITY_NAME`, Payhip, and optional Resend variables in
-the Render Dashboard. Step-by-step instructions are in
+`SECRET_KEY`, sets the BreachVerdict brand/site URL, enables automatic data
+refresh, and selects `BILLING_PROVIDER=flutterwave`. On a fresh Blueprint
+creation Render prompts for **`DATABASE_URL`** plus the unsynced Flutterwave
+secret key, webhook secret, and payment-plan ID. For the existing service,
+Render ignores new `sync: false` values during Blueprint updates, so add those
+three Flutterwave values, `SUPPORT_EMAIL`, `LEGAL_ENTITY_NAME`, and optional
+Resend variables in the Render Dashboard. Step-by-step instructions are in
 [LAUNCH_KIT/09_DOMAIN_HOSTING_SEO.md](LAUNCH_KIT/09_DOMAIN_HOSTING_SEO.md).
 
 `/healthz` should report `status: ok`, the snapshot counts, and
@@ -419,7 +473,8 @@ for an MVP.
 
 | Path | Purpose |
 |---|---|
-| `app.py` | Flask app factory, license gate, scan API, downloads, Payhip webhooks, CLI |
+| `app.py` | Flask app factory, license gate, scan API, downloads, Flutterwave routes/webhooks, legacy Payhip webhooks, CLI |
+| `flutterwave_billing.py` | Flutterwave payment-plan, hosted-checkout, transaction-verification, and webhook-signature helpers |
 | `scanner.py` | Vendor categories, screening score, risk factors, and next actions |
 | `breach_data.py` | Official HHS CSV refresh/import and local snapshot search |
 | `license_store.py` | Atomic JSON license store and store factory |
@@ -455,6 +510,10 @@ for an MVP.
 | `/logout` | POST | Session | Clear the session |
 | `/scan` | POST | Active license | Scan vendor JSON; returns result and a PDF URL |
 | `/download/<filename>` | GET | Active license + report owner | Download a generated PDF |
+| `/checkout/flutterwave` | GET, POST | None | Collect buyer email and create a Flutterwave hosted checkout |
+| `/payment/flutterwave/callback` | GET | Verified transaction | Confirm the payment, issue/retain a license, and sign the buyer in |
+| `/payment/success` | GET | Signed-in buyer session | Show the issued license key once after purchase |
+| `/flutterwave-webhook` | POST | `verif-hash` header | Verified charges, renewals, and subscription cancellations |
 | `/payhip-webhook` | POST | Payhip signature or query secret | Paid / refund / subscription lifecycle events |
 | `/healthz` | GET | None | App and snapshot status |
 | `/test-scraper` | GET | None | Two-vendor diagnostic check against the local snapshot |

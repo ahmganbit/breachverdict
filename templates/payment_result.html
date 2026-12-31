@@ -1,0 +1,13 @@
+{% extends "_billing_base.html" %}
+{% block title %}Payment status{% endblock %}
+{% block content %}
+<span class="eyebrow">Payment status</span>
+<h1>{{ heading }}</h1>
+<p>{{ message }}</p>
+{% if reference %}<div class="reference">Reference: <strong>{{ reference }}</strong></div>{% endif %}
+{% if support_email %}<p>Need help? Email <a href="mailto:{{ support_email }}">{{ support_email }}</a> and include the reference above.</p>{% endif %}
+<div class="billing-actions">
+    <a class="btn btn-primary" href="{{ action_url }}">{{ action_label }}</a>
+    {% if support_email %}<a class="btn" href="mailto:{{ support_email }}">Contact support</a>{% endif %}
+</div>
+{% endblock %}

@@ -4,6 +4,7 @@ import hmac
 import os
 import re
 import secrets
+import threading
 from datetime import datetime, timezone
 from html import escape as html_escape
 from pathlib import Path
@@ -25,6 +26,7 @@ from werkzeug.exceptions import NotFound
 from werkzeug.middleware.proxy_fix import ProxyFix
 
 from breach_data import BreachDataError, HHSBreachData
+import flutterwave_billing as flutterwave
 from license_store import (
     EMAIL_PATTERN,
     LicenseStoreError,
@@ -166,6 +168,12 @@ def create_app(config=None, scanner=None, license_store=None):
         PAYHIP_PRODUCT_SECRET_KEY=os.environ.get("PAYHIP_PRODUCT_SECRET_KEY", ""),
         PAYHIP_PRODUCT_LINK=os.environ.get("PAYHIP_PRODUCT_LINK", ""),
         PAYHIP_CHECKOUT_URL=os.environ.get("PAYHIP_CHECKOUT_URL", ""),
+        FLUTTERWAVE_SECRET_KEY=os.environ.get("FLUTTERWAVE_SECRET_KEY", ""),
+        FLUTTERWAVE_WEBHOOK_SECRET=os.environ.get("FLUTTERWAVE_WEBHOOK_SECRET", ""),
+        FLUTTERWAVE_PAYMENT_PLAN_ID=os.environ.get("FLUTTERWAVE_PAYMENT_PLAN_ID", ""),
+        FLUTTERWAVE_CURRENCY=(os.environ.get("FLUTTERWAVE_CURRENCY") or "USD").strip().upper(),
+        FLUTTERWAVE_AMOUNT=os.environ.get("FLUTTERWAVE_AMOUNT", ""),
+        BILLING_PROVIDER=(os.environ.get("BILLING_PROVIDER") or "").strip().lower(),
         WEBHOOK_SECRET=os.environ.get("WEBHOOK_SECRET", ""),
         RESEND_API_KEY=os.environ.get("RESEND_API_KEY", ""),
         FROM_EMAIL=os.environ.get("FROM_EMAIL", ""),
@@ -186,6 +194,9 @@ def create_app(config=None, scanner=None, license_store=None):
     )
     if config:
         app.config.update(config)
+    app.config["FLUTTERWAVE_CURRENCY"] = (
+        (app.config.get("FLUTTERWAVE_CURRENCY") or "USD").strip().upper() or "USD"
+    )
     brand_name = (app.config.get("BRAND_NAME") or "BreachVerdict").strip()
     app.config["BRAND_NAME"] = brand_name or "BreachVerdict"
     secret_key_was_configured = bool(app.config["SECRET_KEY"])
@@ -262,9 +273,54 @@ def create_app(config=None, scanner=None, license_store=None):
             return configured.rstrip("/")
         return request.url_root.rstrip("/")
 
+    def flutterwave_configured() -> bool:
+        return all(
+            str(app.config.get(name) or "").strip()
+            for name in (
+                "FLUTTERWAVE_SECRET_KEY",
+                "FLUTTERWAVE_WEBHOOK_SECRET",
+                "FLUTTERWAVE_PAYMENT_PLAN_ID",
+            )
+        )
+
+    def billing_provider_name() -> str:
+        configured = str(app.config.get("BILLING_PROVIDER") or "").strip().lower()
+        if configured:
+            return configured
+        if any(
+            str(app.config.get(name) or "").strip()
+            for name in (
+                "FLUTTERWAVE_SECRET_KEY",
+                "FLUTTERWAVE_WEBHOOK_SECRET",
+                "FLUTTERWAVE_PAYMENT_PLAN_ID",
+            )
+        ):
+            return "flutterwave"
+        return "payhip"
+
+    def flutterwave_amount():
+        raw = app.config.get("FLUTTERWAVE_AMOUNT")
+        if raw in (None, ""):
+            raw = app.config.get("MONTHLY_PRICE_USD") or 79
+        try:
+            amount = float(str(raw))
+        except (TypeError, ValueError):
+            amount = float(app.config.get("MONTHLY_PRICE_USD") or 79)
+        if amount <= 0:
+            amount = float(app.config.get("MONTHLY_PRICE_USD") or 79)
+        return int(amount) if amount.is_integer() else amount
+
+    def active_checkout_url() -> str:
+        if billing_provider_name() == "flutterwave":
+            return url_for("flutterwave_checkout") if flutterwave_configured() else ""
+        return _configured_url(app.config.get("PAYHIP_CHECKOUT_URL"))
+
     def build_structured_data() -> dict:
         base = site_base_url()
         brand = app.config["BRAND_NAME"]
+        checkout_target = active_checkout_url()
+        if checkout_target.startswith("/"):
+            checkout_target = base + checkout_target
         description = (
             "HHS OCR breach-history screening for healthcare vendor due diligence. "
             "Run a free headline preview, then subscribe for full evidence, next "
@@ -306,8 +362,7 @@ def create_app(config=None, scanner=None, license_store=None):
                 ],
                 "offers": {
                     "@type": "Offer",
-                    "url": _configured_url(app.config.get("PAYHIP_CHECKOUT_URL"))
-                    or base,
+                    "url": checkout_target or base,
                     "price": int(app.config["MONTHLY_PRICE_USD"]),
                     "priceCurrency": "USD",
                     "priceSpecification": {
@@ -471,16 +526,55 @@ def create_app(config=None, scanner=None, license_store=None):
             f"Your {brand} Access Has Ended",
             (
                 "<p>Hi,</p><p>Your subscription has been cancelled.</p>"
-                "<p>You can reactivate anytime from your Payhip account.</p>"
+                "<p>You can reactivate anytime by starting a new subscription.</p>"
             ),
         )
+
+    _billing_license_lock = threading.Lock()
+
+    def _generate_license_key() -> str:
+        alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+        groups = [
+            "".join(secrets.choice(alphabet) for _ in range(5))
+            for _ in range(4)
+        ]
+        return "BV-" + "-".join(groups)
+
+    def issue_flutterwave_license(email: str):
+        """Create or retain the active license for a verified Flutterwave payer.
+
+        Returns ``(license_key, newly_activated)``. A renewal reuses the existing
+        key; a fresh or previously cancelled account receives a new key.
+        """
+        normalized = _normalize_email(email)
+        if not EMAIL_PATTERN.match(normalized):
+            raise ValueError("A valid customer email is required.")
+        with _billing_license_lock:
+            existing = license_store.get_license(normalized)
+            already_active = (
+                existing.get("status") == "active"
+                and bool((existing.get("license_key") or "").strip())
+            )
+            key = (
+                existing.get("license_key").strip()
+                if already_active
+                else _generate_license_key()
+            )
+            if not license_store.activate(normalized, key, "flutterwave"):
+                raise ValueError("Could not activate the license.")
+            if not already_active:
+                send_welcome_email(normalized, key)
+            return key, not already_active
 
     @app.context_processor
     def inject_template_globals():
         support_email = (app.config.get("SUPPORT_EMAIL") or "").strip()
         legal_entity = (app.config.get("LEGAL_ENTITY_NAME") or "").strip()
         return {
-            "checkout_url": _configured_url(app.config.get("PAYHIP_CHECKOUT_URL")),
+            "checkout_url": active_checkout_url(),
+            "billing_provider": billing_provider_name(),
+            "flutterwave_currency": app.config.get("FLUTTERWAVE_CURRENCY") or "USD",
+            "flutterwave_amount": flutterwave_amount(),
             "support_email": support_email if EMAIL_PATTERN.match(support_email) else "",
             "data_meta": snapshot_metadata(),
             "vendor_types": VENDOR_TYPES,
@@ -494,12 +588,40 @@ def create_app(config=None, scanner=None, license_store=None):
             "structured_data": build_structured_data(),
         }
 
+    def _flutterwave_customer_email(transaction: dict) -> str:
+        customer = transaction.get("customer")
+        if not isinstance(customer, dict):
+            return ""
+        return _normalize_email(customer.get("email"))
+
+    def _flutterwave_payment_problem(transaction: dict, expected_ref: str = "") -> str:
+        if not isinstance(transaction, dict):
+            return "Flutterwave returned no transaction."
+        if str(transaction.get("status") or "").strip().lower() != "successful":
+            return "Payment was not successful."
+        currency = str(transaction.get("currency") or "").strip().upper()
+        expected_currency = str(app.config.get("FLUTTERWAVE_CURRENCY") or "USD").upper()
+        if currency != expected_currency:
+            return "Payment currency did not match the configured plan currency."
+        if not flutterwave.amount_at_least(
+            transaction.get("amount"), flutterwave_amount()
+        ):
+            return "Payment amount was below the configured plan price."
+        reference = str(transaction.get("tx_ref") or "").strip()
+        if expected_ref and reference != expected_ref:
+            return "Payment reference did not match this checkout."
+        if not reference:
+            return "Payment reference was missing."
+        if not EMAIL_PATTERN.match(_flutterwave_customer_email(transaction)):
+            return "The payment did not include a valid customer email."
+        return ""
+
     @app.before_request
     def check_license_status():
         if not session.get("licensed"):
             return None
         if (
-            request.path.startswith("/payhip-")
+            request.path.startswith(("/payhip-", "/flutterwave-", "/checkout/", "/payment/"))
             or request.path
             in {
                 "/healthz",
@@ -531,6 +653,251 @@ def create_app(config=None, scanner=None, license_store=None):
             return render_template("scanner.html", vendor_types=VENDOR_TYPES)
         return render_template("landing.html", email="")
 
+    @app.route("/checkout/flutterwave", methods=["GET", "POST"])
+    def flutterwave_checkout():
+        if billing_provider_name() != "flutterwave" or not flutterwave_configured():
+            return (
+                render_template(
+                    "payment_result.html",
+                    heading="Checkout is not available yet",
+                    message="Subscription checkout has not been configured yet. Please try again later.",
+                    reference="",
+                    action_url=url_for("index"),
+                    action_label="Back to home",
+                ),
+                503,
+            )
+        email = _normalize_email(request.values.get("email"))
+        if request.method == "GET":
+            return render_template(
+                "checkout_flutterwave.html",
+                email=email,
+                price=flutterwave_amount(),
+                currency=app.config.get("FLUTTERWAVE_CURRENCY") or "USD",
+                error="",
+            )
+        if not EMAIL_PATTERN.match(email):
+            return (
+                render_template(
+                    "checkout_flutterwave.html",
+                    email=email,
+                    price=flutterwave_amount(),
+                    currency=app.config.get("FLUTTERWAVE_CURRENCY") or "USD",
+                    error="Enter a valid email address to continue.",
+                ),
+                400,
+            )
+        tx_ref = "bv-flw-" + secrets.token_hex(12)
+        redirect_url = (
+            site_base_url().rstrip("/")
+            + url_for("flutterwave_callback")
+        )
+        try:
+            link = flutterwave.create_checkout(
+                app.config.get("FLUTTERWAVE_SECRET_KEY", ""),
+                tx_ref=tx_ref,
+                amount=flutterwave_amount(),
+                currency=app.config.get("FLUTTERWAVE_CURRENCY") or "USD",
+                redirect_url=redirect_url,
+                customer_email=email,
+                payment_plan=app.config.get("FLUTTERWAVE_PAYMENT_PLAN_ID", ""),
+                title=f"{app.config['BRAND_NAME']} Monthly",
+                description="Unlimited healthcare vendor risk screening",
+                meta={"brand": app.config["BRAND_NAME"], "plan": "monthly"},
+            )
+        except flutterwave.FlutterwaveError as exc:
+            app.logger.error("Flutterwave checkout creation failed: %s", exc)
+            return (
+                render_template(
+                    "payment_result.html",
+                    heading="Checkout is temporarily unavailable",
+                    message=(
+                        "We could not start the secure Flutterwave checkout. "
+                        "Please try again shortly."
+                    ),
+                    reference=tx_ref,
+                    action_url=url_for("flutterwave_checkout"),
+                    action_label="Try checkout again",
+                ),
+                503 if exc.retryable else 502,
+            )
+        return redirect(link)
+
+    @app.get("/payment/flutterwave/callback")
+    def flutterwave_callback():
+        tx_ref = str(request.args.get("tx_ref") or "").strip()
+        transaction_id = str(request.args.get("transaction_id") or "").strip()
+        status = str(request.args.get("status") or "").strip().lower()
+        if (
+            billing_provider_name() != "flutterwave"
+            or not flutterwave_configured()
+            or status not in {"successful", "success"}
+            or not transaction_id
+        ):
+            return render_template(
+                "payment_result.html",
+                heading="Payment was not completed",
+                message=(
+                    "Flutterwave did not confirm a completed payment. No new "
+                    "subscription was activated. You can return and try again."
+                ),
+                reference=tx_ref,
+                action_url=url_for("flutterwave_checkout"),
+                action_label="Try checkout again",
+            )
+        try:
+            transaction = flutterwave.verify_transaction(
+                app.config.get("FLUTTERWAVE_SECRET_KEY", ""),
+                transaction_id,
+            )
+        except flutterwave.FlutterwaveError as exc:
+            app.logger.error("Flutterwave callback verification failed: %s", exc)
+            return (
+                render_template(
+                    "payment_result.html",
+                    heading="We could not verify the payment yet",
+                    message=(
+                        "Flutterwave has not confirmed the final transaction state. "
+                        "If you were charged, access will activate automatically when "
+                        "their webhook is verified. Contact support with your reference."
+                    ),
+                    reference=tx_ref,
+                    action_url=url_for("index"),
+                    action_label="Back to home",
+                ),
+                503 if exc.retryable else 502,
+            )
+        problem = _flutterwave_payment_problem(transaction, expected_ref=tx_ref)
+        if not tx_ref or problem:
+            app.logger.warning(
+                "Flutterwave callback rejected for %s: %s",
+                tx_ref or "missing-reference",
+                problem or "A checkout reference is required.",
+            )
+            return render_template(
+                "payment_result.html",
+                heading="Payment could not be verified",
+                message=(
+                    "The transaction did not match this checkout. No new subscription "
+                    "was activated. Please contact support with your reference."
+                ),
+                reference=tx_ref,
+                action_url=url_for("index"),
+                action_label="Back to home",
+            ), 400
+        email = _flutterwave_customer_email(transaction)
+        try:
+            license_key, _ = issue_flutterwave_license(email)
+        except Exception:
+            app.logger.exception("Could not issue Flutterwave license for %s", email)
+            return (
+                render_template(
+                    "payment_result.html",
+                    heading="Payment confirmed — activation pending",
+                    message=(
+                        "Your payment was verified, but we could not finish activating "
+                        "the license. Contact support with your reference and we will "
+                        "activate it manually."
+                    ),
+                    reference=tx_ref,
+                    action_url=url_for("index"),
+                    action_label="Back to home",
+                ),
+                500,
+            )
+        session.clear()
+        session["licensed"] = True
+        session["customer_email"] = email
+        session["purchase_provider"] = "flutterwave"
+        session["purchase_key"] = license_key
+        return redirect("/payment/success")
+
+    @app.get("/payment/success")
+    def payment_success():
+        if (
+            not session.get("licensed")
+            or not session.get("customer_email")
+            or not session.get("purchase_key")
+        ):
+            return redirect("/")
+        return render_template(
+            "payment_success.html",
+            customer_email=session["customer_email"],
+            license_key=session["purchase_key"],
+        )
+
+    @app.post("/flutterwave-webhook")
+    def flutterwave_webhook():
+        expected_secret = str(
+            app.config.get("FLUTTERWAVE_WEBHOOK_SECRET") or ""
+        ).strip()
+        if not expected_secret:
+            return jsonify({"error": "Webhook authentication is not configured"}), 403
+        if not flutterwave.webhook_signature_matches(
+            expected_secret, request.headers.get("verif-hash", "")
+        ):
+            return jsonify({"error": "Unauthorized"}), 403
+        payload = request.get_json(silent=True)
+        if not isinstance(payload, dict):
+            return jsonify({"error": "Invalid JSON payload"}), 400
+        event = str(payload.get("event") or "").strip().lower()
+        data = payload.get("data") if isinstance(payload.get("data"), dict) else {}
+        if event == "charge.completed":
+            if str(data.get("status") or "").strip().lower() != "successful":
+                return jsonify({"status": "ignored", "reason": "Payment was not successful."}), 200
+            try:
+                transaction = flutterwave.verify_transaction(
+                    app.config.get("FLUTTERWAVE_SECRET_KEY", ""),
+                    data.get("id"),
+                )
+            except flutterwave.FlutterwaveError as exc:
+                app.logger.error("Flutterwave webhook verification failed: %s", exc)
+                return (
+                    jsonify({"error": "Could not verify transaction"}),
+                    503 if exc.retryable else 502,
+                )
+            webhook_ref = str(data.get("tx_ref") or "").strip()
+            verified_ref = str(transaction.get("tx_ref") or "").strip()
+            if webhook_ref and verified_ref and webhook_ref != verified_ref:
+                app.logger.warning(
+                    "Ignoring Flutterwave webhook: tx_ref mismatch for transaction %s",
+                    data.get("id"),
+                )
+                return jsonify({"status": "ignored", "reason": "Transaction reference mismatch."}), 200
+            problem = _flutterwave_payment_problem(transaction)
+            if problem:
+                app.logger.warning(
+                    "Ignoring Flutterwave charge.completed for transaction %s: %s",
+                    data.get("id"),
+                    problem,
+                )
+                return jsonify({"status": "ignored", "reason": problem}), 200
+            email = _flutterwave_customer_email(transaction)
+            try:
+                _, newly_activated = issue_flutterwave_license(email)
+            except Exception:
+                app.logger.exception("Could not issue Flutterwave license for %s", email)
+                return jsonify({"error": "Could not activate license"}), 500
+            return jsonify({"status": "activated" if newly_activated else "active"}), 200
+        if event == "subscription.cancelled":
+            customer = data.get("customer") if isinstance(data.get("customer"), dict) else {}
+            email = _normalize_email(customer.get("email"))
+            if not EMAIL_PATTERN.match(email):
+                return jsonify({"error": "A valid customer email is required"}), 400
+            existing = license_store.get_license(email)
+            if existing.get("product_key") != "flutterwave":
+                return jsonify(
+                    {"status": "ignored", "reason": "No active Flutterwave license for this customer."}
+                ), 200
+            was_active = license_store.is_active(email)
+            license_store.deactivate(email)
+            if was_active:
+                send_cancel_email(email)
+            return jsonify(
+                {"status": "deactivated" if was_active else "no_active_license"}
+            ), 200
+        return jsonify({"status": "ignored", "reason": "Unsupported event type."}), 200
+
     @app.post("/activate")
     def activate():
         email = _normalize_email(request.form.get("email"))
@@ -541,8 +908,15 @@ def create_app(config=None, scanner=None, license_store=None):
                 error="Enter both your purchase email and license key.",
                 email=email,
             )
+        stored = license_store.get_license(email)
+        stored_key = stored.get("license_key") or ""
+        local_valid = bool(
+            license_store.is_active(email)
+            and stored_key
+            and hmac.compare_digest(stored_key, license_key)
+        )
         try:
-            valid = verify_payhip_license(email, license_key)
+            valid = local_valid or verify_payhip_license(email, license_key)
         except PayhipUnavailable as exc:
             return (
                 render_template(
@@ -608,6 +982,9 @@ def create_app(config=None, scanner=None, license_store=None):
             "Disallow: /activate",
             "Disallow: /logout",
             "Disallow: /payhip-",
+            "Disallow: /flutterwave-",
+            "Disallow: /checkout/",
+            "Disallow: /payment/",
             "Disallow: /healthz",
             "Disallow: /test-scraper",
             "",
@@ -687,7 +1064,8 @@ dossier.
 
 - Free preview: up to {int(app.config.get('PUBLIC_PREVIEW_LIMIT') or 0)} headline scans per browser session per UTC day.
 - Paid subscription: ${price}/month for unlimited full scans and PDF reports.
-- Checkout and license delivery are handled through Payhip.
+- Checkout and recurring card billing are handled through Flutterwave.
+- License keys are delivered on the purchase confirmation page and by email when configured.
 
 ## Important limitations
 
@@ -1098,52 +1476,124 @@ def production_preflight(application):
         else:
             add("PASS", "PostgreSQL health", "Database answered a health query.")
 
-    checkout_url = _configured_url(config.get("PAYHIP_CHECKOUT_URL"))
-    if checkout_url:
-        add("PASS", "Payhip checkout URL", checkout_url)
-    else:
-        add(
-            "FAIL",
-            "Payhip checkout URL",
-            "PAYHIP_CHECKOUT_URL is missing or not an http(s) URL.",
+    provider = str(config.get("BILLING_PROVIDER") or "").strip().lower()
+    if not provider:
+        provider = (
+            "flutterwave"
+            if any(
+                str(config.get(name) or "").strip()
+                for name in (
+                    "FLUTTERWAVE_SECRET_KEY",
+                    "FLUTTERWAVE_WEBHOOK_SECRET",
+                    "FLUTTERWAVE_PAYMENT_PLAN_ID",
+                )
+            )
+            else "payhip"
         )
+    if provider == "flutterwave":
+        missing_flutterwave = [
+            name
+            for name in (
+                "FLUTTERWAVE_SECRET_KEY",
+                "FLUTTERWAVE_PAYMENT_PLAN_ID",
+            )
+            if not str(config.get(name) or "").strip()
+        ]
+        if missing_flutterwave:
+            add(
+                "FAIL",
+                "Flutterwave checkout",
+                "Missing: " + ", ".join(missing_flutterwave) + ".",
+            )
+        else:
+            add(
+                "PASS",
+                "Flutterwave checkout",
+                "Secret key and monthly payment plan are configured.",
+            )
+        currency = str(config.get("FLUTTERWAVE_CURRENCY") or "USD").strip().upper()
+        raw_amount = (
+            config.get("FLUTTERWAVE_AMOUNT")
+            if config.get("FLUTTERWAVE_AMOUNT") not in (None, "")
+            else (config.get("MONTHLY_PRICE_USD") or 79)
+        )
+        try:
+            amount_ok = float(str(raw_amount)) > 0
+            amount_display = format(float(str(raw_amount)), "g")
+        except (TypeError, ValueError):
+            amount_ok = False
+            amount_display = str(raw_amount)
+        if len(currency) == 3 and currency.isalpha() and amount_ok:
+            add(
+                "PASS",
+                "Flutterwave price",
+                f"{amount_display} {currency} per monthly plan.",
+            )
+        else:
+            add(
+                "FAIL",
+                "Flutterwave price",
+                "FLUTTERWAVE_CURRENCY must be a 3-letter currency code and the amount must be positive.",
+            )
+        if (config.get("FLUTTERWAVE_WEBHOOK_SECRET") or "").strip():
+            add(
+                "PASS",
+                "Webhook authentication",
+                "Flutterwave verif-hash webhook authentication is configured.",
+            )
+        else:
+            add(
+                "FAIL",
+                "Webhook authentication",
+                "FLUTTERWAVE_WEBHOOK_SECRET is not set; Flutterwave webhooks are rejected.",
+            )
+    else:
+        checkout_url = _configured_url(config.get("PAYHIP_CHECKOUT_URL"))
+        if checkout_url:
+            add("PASS", "Payhip checkout URL", checkout_url)
+        else:
+            add(
+                "FAIL",
+                "Payhip checkout URL",
+                "PAYHIP_CHECKOUT_URL is missing or not an http(s) URL.",
+            )
 
-    if (config.get("PAYHIP_PRODUCT_SECRET_KEY") or "").strip():
-        add("PASS", "Payhip product verification", "Product secret key is configured.")
-    else:
-        add(
-            "FAIL",
-            "Payhip product verification",
-            "PAYHIP_PRODUCT_SECRET_KEY is not set; live license activation is disabled.",
-        )
+        if (config.get("PAYHIP_PRODUCT_SECRET_KEY") or "").strip():
+            add("PASS", "Payhip product verification", "Product secret key is configured.")
+        else:
+            add(
+                "FAIL",
+                "Payhip product verification",
+                "PAYHIP_PRODUCT_SECRET_KEY is not set; live license activation is disabled.",
+            )
 
-    if (config.get("PAYHIP_PRODUCT_LINK") or "").strip():
-        add("PASS", "Payhip product link", "Product key restriction is configured.")
-    else:
-        add(
-            "WARN",
-            "Payhip product link",
-            "PAYHIP_PRODUCT_LINK is not set; verification will not enforce the expected product.",
-        )
+        if (config.get("PAYHIP_PRODUCT_LINK") or "").strip():
+            add("PASS", "Payhip product link", "Product key restriction is configured.")
+        else:
+            add(
+                "WARN",
+                "Payhip product link",
+                "PAYHIP_PRODUCT_LINK is not set; verification will not enforce the expected product.",
+            )
 
-    if (config.get("PAYHIP_API_KEY") or "").strip():
-        add(
-            "PASS",
-            "Webhook authentication",
-            "Payhip webhook signature verification is configured.",
-        )
-    elif (config.get("WEBHOOK_SECRET") or "").strip():
-        add(
-            "WARN",
-            "Webhook authentication",
-            "Only the legacy query-secret method is configured; prefer PAYHIP_API_KEY signatures.",
-        )
-    else:
-        add(
-            "FAIL",
-            "Webhook authentication",
-            "Neither PAYHIP_API_KEY nor WEBHOOK_SECRET is set; all webhooks are rejected.",
-        )
+        if (config.get("PAYHIP_API_KEY") or "").strip():
+            add(
+                "PASS",
+                "Webhook authentication",
+                "Payhip webhook signature verification is configured.",
+            )
+        elif (config.get("WEBHOOK_SECRET") or "").strip():
+            add(
+                "WARN",
+                "Webhook authentication",
+                "Only the legacy query-secret method is configured; prefer PAYHIP_API_KEY signatures.",
+            )
+        else:
+            add(
+                "FAIL",
+                "Webhook authentication",
+                "Neither PAYHIP_API_KEY nor WEBHOOK_SECRET is set; all webhooks are rejected.",
+            )
 
     support_email = (config.get("SUPPORT_EMAIL") or "").strip()
     if EMAIL_PATTERN.match(support_email):
@@ -1170,7 +1620,14 @@ def production_preflight(application):
         add(
             "WARN",
             "Branded email",
-            "RESEND_API_KEY is not set; application emails are simulated. Payhip still sends license keys.",
+            (
+                "RESEND_API_KEY is not set; application emails are simulated. "
+                + (
+                    "Payhip still sends license keys."
+                    if provider == "payhip"
+                    else "Buyers will see their license key only on the purchase confirmation page."
+                )
+            ),
         )
     elif not from_email or "yourdomain.com" in from_email.lower():
         add(
@@ -1250,13 +1707,17 @@ def main():
     serve_parser.add_argument("--debug", action="store_true", default=_env_flag("FLASK_DEBUG"))
 
     create_parser = subparsers.add_parser(
-        "create-license", help="activate a local license without Payhip"
+        "create-license", help="activate a local license without a payment provider"
     )
     create_parser.add_argument("email")
     create_parser.add_argument(
         "--key", help="license key to use; a random key is generated if omitted"
     )
     create_parser.add_argument("--product-key", default="local")
+    subparsers.add_parser(
+        "create-flutterwave-plan",
+        help="create the monthly Flutterwave payment plan using configured env vars",
+    )
     subparsers.add_parser(
         "preflight",
         help="check production configuration before launch",
@@ -1270,6 +1731,38 @@ def main():
             parser.error("Enter a valid email and a non-empty license key.")
         print(f"Activated local license for {args.email}.")
         print(f"License key: {key}")
+        return 0
+
+    if args.command == "create-flutterwave-plan":
+        secret_key = str(app.config.get("FLUTTERWAVE_SECRET_KEY") or "").strip()
+        if not secret_key:
+            print("FLUTTERWAVE_SECRET_KEY is not set.")
+            return 2
+        raw_amount = app.config.get("FLUTTERWAVE_AMOUNT")
+        if raw_amount in (None, ""):
+            raw_amount = app.config.get("MONTHLY_PRICE_USD") or 79
+        try:
+            amount = flutterwave._amount_text(raw_amount)
+        except flutterwave.FlutterwaveError as exc:
+            print(f"Invalid Flutterwave amount: {exc}")
+            return 2
+        try:
+            plan = flutterwave.create_payment_plan(
+                secret_key,
+                name=f"{app.config['BRAND_NAME']} Monthly",
+                amount=amount,
+                currency=app.config.get("FLUTTERWAVE_CURRENCY") or "USD",
+                interval="monthly",
+            )
+        except flutterwave.FlutterwaveError as exc:
+            print(f"Flutterwave plan creation failed: {exc}")
+            return 1
+        print("Flutterwave payment plan created.")
+        print(f"Plan ID: {plan.get('id')}")
+        print(f"Name: {plan.get('name')}")
+        print(f"Amount: {plan.get('amount')} {plan.get('currency')}")
+        print(f"Interval: {plan.get('interval')}")
+        print("Set FLUTTERWAVE_PAYMENT_PLAN_ID in Render to this Plan ID.")
         return 0
 
     if args.command == "preflight":
