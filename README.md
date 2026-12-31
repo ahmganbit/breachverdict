@@ -449,13 +449,14 @@ cover:
 
 `render.yaml` is included. It runs one Gunicorn worker with four threads in the
 **Ohio** region on Render's always-on **Starter** plan (`0.5c-512mb`), generates
-`SECRET_KEY`, sets the BreachVerdict brand/site URL, enables automatic data
-refresh, and selects `BILLING_PROVIDER=flutterwave`. On a fresh Blueprint
+`SECRET_KEY`, sets the BreachVerdict brand/site URL and support email, enables
+automatic data refresh, and selects `BILLING_PROVIDER=flutterwave`. On a fresh Blueprint
 creation Render prompts for **`DATABASE_URL`** plus the unsynced Flutterwave
 secret key, webhook secret, and payment-plan ID. For the existing service,
 Render ignores new `sync: false` values during Blueprint updates, so add those
-three Flutterwave values, `SUPPORT_EMAIL`, `LEGAL_ENTITY_NAME`, and optional
-Resend variables in the Render Dashboard. Step-by-step instructions are in
+three Flutterwave values, `LEGAL_ENTITY_NAME`, and optional Resend variables
+in the Render Dashboard (change `SUPPORT_EMAIL` if you monitor a different
+address). Step-by-step instructions are in
 [LAUNCH_KIT/09_DOMAIN_HOSTING_SEO.md](LAUNCH_KIT/09_DOMAIN_HOSTING_SEO.md).
 
 `/healthz` should report `status: ok`, the snapshot counts, and

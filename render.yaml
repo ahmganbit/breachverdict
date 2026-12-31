@@ -19,6 +19,8 @@ services:
         value: "https://breachverdict.com"
       - key: BRAND_NAME
         value: "BreachVerdict"
+      - key: SUPPORT_EMAIL
+        value: "support@breachverdict.com"
       - key: TRUST_PROXY
         value: "1"
       - key: MONTHLY_PRICE_USD
@@ -43,5 +45,6 @@ services:
         value: "1"
       - key: PUBLIC_PREVIEW_LIMIT
         value: "3"
-    # Add SUPPORT_EMAIL, LEGAL_ENTITY_NAME, the Flutterwave secret/plan values,
-    # and optional Resend variables in the Render Dashboard after deploy.
+    # Add LEGAL_ENTITY_NAME and optional Resend variables in the Render
+    # Dashboard after deploy. Replace SUPPORT_EMAIL if needed and add the
+    # Flutterwave secret/plan values (unsynced) in the dashboard.
