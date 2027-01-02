@@ -21,6 +21,10 @@ services:
         value: "BreachVerdict"
       - key: SUPPORT_EMAIL
         value: "support@breachverdict.com"
+      - key: FROM_EMAIL
+        value: "BreachVerdict <support@breachverdict.com>"
+      - key: LEGAL_ENTITY_NAME
+        value: "AHMED ABDULGANIYU"
       - key: TRUST_PROXY
         value: "1"
       - key: MONTHLY_PRICE_USD
@@ -37,6 +41,8 @@ services:
         sync: false
       - key: CREEM_WEBHOOK_SECRET
         sync: false
+      - key: RESEND_API_KEY
+        sync: false
       - key: HHS_AUTO_REFRESH_DAYS
         value: "30"
       - key: HHS_REFRESH_RETRY_MINUTES
@@ -45,6 +51,7 @@ services:
         value: "1"
       - key: PUBLIC_PREVIEW_LIMIT
         value: "3"
-    # Add LEGAL_ENTITY_NAME and optional Resend variables in the Render
-    # Dashboard after deploy. Add CREEM_API_KEY and CREEM_WEBHOOK_SECRET in
-    # the Render Dashboard; keep the product ID and price in sync with Creem.
+    # Add CREEM_API_KEY, CREEM_WEBHOOK_SECRET, and RESEND_API_KEY as private
+    # values in the Render Dashboard; keep the product ID and price in sync
+    # with Creem. Branded email settings are declared here so Blueprint
+    # deployments preserve them.
