@@ -9,6 +9,7 @@ from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
 from html import escape as html_escape
 from pathlib import Path
+from urllib.parse import urlencode
 from xml.sax.saxutils import escape as xml_escape
 
 import requests
@@ -36,6 +37,7 @@ from license_store import (
 )
 from pdf_generator import DEFAULT_REPORT_DIR, generate_pdf
 from scanner import VENDOR_TYPES, VendorRiskScanner
+import vendor_pages as vendor_catalog
 
 
 PAYHIP_LICENSE_VERIFY_URL = "https://payhip.com/api/v2/license/verify"
@@ -918,6 +920,7 @@ def create_app(config=None, scanner=None, license_store=None):
                 "/sample-report.pdf",
                 "/preview-scan",
                 "/preview-email",
+                "/vendors",
                 "/robots.txt",
                 "/sitemap.xml",
                 "/llms.txt",
@@ -1699,6 +1702,16 @@ def create_app(config=None, scanner=None, license_store=None):
             ("/terms", None, "yearly", "0.3"),
             ("/refund-policy", None, "yearly", "0.3"),
         ]
+        urls.append(("/vendors", lastmod_date, "weekly", "0.7"))
+        urls.extend(
+            (
+                f"/vendors/{entry['slug']}",
+                lastmod_date,
+                "weekly",
+                "0.6",
+            )
+            for entry in vendor_catalog.VENDOR_PAGES
+        )
         parts = [
             '<?xml version="1.0" encoding="UTF-8"?>',
             '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
@@ -1772,6 +1785,7 @@ dossier.
 ## Key pages
 
 - [Home and free preview]({base}/)
+- [Vendor HHS breach-history checks]({base}/vendors)
 - [Sample vendor risk report (PDF)]({base}/sample-report.pdf)
 - [Privacy policy]({base}/privacy)
 - [Terms of service]({base}/terms)
@@ -1947,6 +1961,79 @@ dossier.
                 "email": email,
                 "message": f"Preview sent to {email}. Check your inbox and spam folder.",
             }
+        )
+
+    @app.get("/vendors")
+    def vendor_directory():
+        try:
+            vendors = []
+            for entry in vendor_catalog.VENDOR_PAGES:
+                result = scanner.scan_vendor(entry["name"], entry["vendor_type"])
+                breach = result["breach_history"]
+                if not breach.get("vendor_found"):
+                    continue
+                vendors.append(
+                    {
+                        **entry,
+                        "risk_level": result["risk_level"],
+                        "risk_score": result["risk_score"],
+                        "breach_count": breach["breach_count"],
+                        "latest_breach": breach.get("latest_breach"),
+                        "individuals_affected": breach["individuals_affected"],
+                        "vendor_type_label": result["vendor_type_label"],
+                    }
+                )
+        except BreachDataError:
+            app.logger.exception("HHS breach snapshot is unavailable")
+            return "Vendor directory is temporarily unavailable.", 503
+        grouped = {}
+        for vendor in vendors:
+            grouped.setdefault(vendor["vendor_type_label"], []).append(vendor)
+        vendor_groups = [
+            (label, grouped[label]) for label in VENDOR_TYPES.values() if label in grouped
+        ]
+        return render_template(
+            "vendors.html",
+            vendors=vendors,
+            vendor_groups=vendor_groups,
+            data_meta=snapshot_metadata(),
+        )
+
+    @app.get("/vendors/<slug>")
+    def vendor_page(slug):
+        entry = vendor_catalog.get_vendor_page(slug)
+        if not entry:
+            return render_template("404.html"), 404
+        try:
+            result = scanner.scan_vendor(entry["name"], entry["vendor_type"])
+        except BreachDataError:
+            app.logger.exception("HHS breach snapshot is unavailable")
+            return "Vendor screening data is temporarily unavailable.", 503
+        breach = result["breach_history"]
+        if not breach.get("vendor_found"):
+            return render_template("404.html"), 404
+        preview_target = (
+            site_base_url()
+            + "/?"
+            + urlencode({"vendor": entry["name"], "type": entry["vendor_type"]})
+            + "#free-preview"
+        )
+        checkout_target = active_checkout_url()
+        if checkout_target.startswith("/"):
+            checkout_target = site_base_url() + checkout_target
+        related = [
+            vendor_catalog.get_vendor_page(item["slug"])
+            for item in vendor_catalog.related_vendors(entry["slug"])
+        ]
+        return render_template(
+            "vendor_page.html",
+            vendor=entry,
+            result=result,
+            breach=breach,
+            preview_target=preview_target,
+            checkout_target=checkout_target,
+            related_vendors=[item for item in related if item],
+            canonical_url=site_base_url() + url_for("vendor_page", slug=entry["slug"]),
         )
 
     @app.post("/scan")

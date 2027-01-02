@@ -1,0 +1,57 @@
+{% extends "_vendor_base.html" %}
+{% block title %}Vendor HHS Breach-History Checks{% endblock %}
+{% block description %}Public HHS OCR breach-report records matching commonly evaluated healthcare vendors. Browse vendor checks, review the evidence, and run a free screening before you sign.{% endblock %}
+{% block content %}
+<nav class="breadcrumb" aria-label="Breadcrumb">
+    <a href="{{ url_for('index') }}">Home</a>
+    <span aria-hidden="true">/</span>
+    <span>Vendor checks</span>
+</nav>
+
+<section class="glass vendor-hero">
+    <span class="eyebrow">High-intent vendor checks</span>
+    <h1>HHS breach-history checks for healthcare vendors.</h1>
+    <p class="vendor-lead">These pages show the public HHS OCR breach-report records that match commonly evaluated healthcare software, billing, data, lab, and service vendors. Start with a vendor name, review the source evidence, and run a fresh free preview before you sign.</p>
+    <div class="vendor-actions">
+        <a class="btn btn-primary" href="{{ url_for('index') }}#free-preview">Check any vendor free</a>
+        <a class="btn btn-secondary" href="{{ url_for('sample_report') }}" target="_blank" rel="noopener">See a sample full report</a>
+        {% if checkout_url %}<a class="btn btn-secondary" href="{{ checkout_url }}">Start unlimited screening — ${{ monthly_price }}/month</a>{% endif %}
+    </div>
+    {% if data_meta and data_meta.reports_total %}
+    <div class="data-note">
+        <span>●</span>
+        <span><strong>{{ "{:,}".format(data_meta.reports_total) }} HHS breach reports</strong>{% if data_meta.latest_report_date %} · latest {{ data_meta.latest_report_date }}{% endif %}{% if data_meta.retrieved_at %} · retrieved {{ data_meta.retrieved_at[:10] }}{% endif %}</span>
+    </div>
+    {% endif %}
+    <div class="vendor-notice"><strong>Important:</strong> Name matching is broad. A listed match is a public report whose covered-entity name contains the vendor name. It is not a finding that the vendor caused a breach, is insecure, or is non-compliant. Always confirm the exact legal entity and review the source report.</div>
+</section>
+
+<div class="vendor-directory">
+    {% for label, items in vendor_groups %}
+    <section class="vendor-group" aria-labelledby="group-{{ loop.index }}">
+        <h2 id="group-{{ loop.index }}">{{ label }}</h2>
+        <div class="vendor-tiles">
+            {% for vendor in items %}
+            <a class="glass vendor-tile" href="{{ url_for('vendor_page', slug=vendor.slug) }}">
+                <div class="vendor-tile-top">
+                    <strong>{{ vendor.name }}</strong>
+                    <span class="pill {{ vendor.risk_level|lower }}">{{ vendor.risk_level }}</span>
+                </div>
+                <p>{{ "{:,}".format(vendor.breach_count) }} matching public report{{ "s" if vendor.breach_count != 1 else "" }}{% if vendor.latest_breach %} · latest {{ vendor.latest_breach }}{% endif %}</p>
+                <span>View public-record matches →</span>
+            </a>
+            {% endfor %}
+        </div>
+    </section>
+    {% endfor %}
+</div>
+
+<section class="glass vendor-card" style="margin-top:24px">
+    <h2>Don’t see the vendor you’re evaluating?</h2>
+    <p>Run a free preview for any organization name. The preview shows the explained screening score, matching-report count, latest report date, and reported individuals affected. The paid plan unlocks named entities, report evidence, risk factors, suggested next actions, unlimited scans, and downloadable PDF reports.</p>
+    <div class="vendor-actions">
+        <a class="btn btn-primary" href="{{ url_for('index') }}#free-preview">Run a free preview</a>
+        {% if checkout_url %}<a class="btn btn-secondary" href="{{ checkout_url }}">Start unlimited screening</a>{% endif %}
+    </div>
+</section>
+{% endblock %}

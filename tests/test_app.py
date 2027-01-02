@@ -10,6 +10,7 @@ from unittest.mock import patch
 import requests
 
 import app as app_module
+import vendor_pages
 
 from tests.support import TempDirMixin
 
@@ -748,16 +749,19 @@ class AppTests(TempDirMixin, unittest.TestCase):
                 "{http://www.sitemaps.org/schemas/sitemap/0.9}loc"
             )
         }
-        self.assertEqual(
-            locations,
-            {
-                "https://vendor.example/",
-                "https://vendor.example/sample-report.pdf",
-                "https://vendor.example/privacy",
-                "https://vendor.example/terms",
-                "https://vendor.example/refund-policy",
-            },
+        expected_locations = {
+            "https://vendor.example/",
+            "https://vendor.example/sample-report.pdf",
+            "https://vendor.example/privacy",
+            "https://vendor.example/terms",
+            "https://vendor.example/refund-policy",
+            "https://vendor.example/vendors",
+        }
+        expected_locations.update(
+            f"https://vendor.example/vendors/{entry['slug']}"
+            for entry in vendor_pages.VENDOR_PAGES
         )
+        self.assertEqual(locations, expected_locations)
 
         llms = self.client.get("/llms.txt")
         self.assertEqual(llms.status_code, 200)
@@ -767,6 +771,7 @@ class AppTests(TempDirMixin, unittest.TestCase):
         self.assertIn("https://vendor.example/sample-report.pdf", llms_text)
         self.assertIn("not legal advice", llms_text)
         self.assertIn("PHI", llms_text)
+        self.assertIn("https://vendor.example/vendors", llms_text)
 
     def test_policy_pages_use_brand_and_canonical_url(self):
         for path in ("/privacy", "/terms", "/refund-policy"):

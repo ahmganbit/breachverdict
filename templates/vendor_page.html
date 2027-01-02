@@ -1,0 +1,98 @@
+{% extends "_vendor_base.html" %}
+{% block title %}{{ vendor.name }} HHS OCR Breach History & Vendor Screening{% endblock %}
+{% block description %}Public HHS OCR breach-report records matching {{ vendor.name }} in the current snapshot: {{ breach.breach_count }} matching report{{ "s" if breach.breach_count != 1 else "" }}. Review dates, affected counts, methodology, and run a free vendor screening.{% endblock %}
+{% block content %}
+<nav class="breadcrumb" aria-label="Breadcrumb">
+    <a href="{{ url_for('index') }}">Home</a>
+    <span aria-hidden="true">/</span>
+    <a href="{{ url_for('vendor_directory') }}">Vendor checks</a>
+    <span aria-hidden="true">/</span>
+    <span>{{ vendor.name }}</span>
+</nav>
+
+<section class="glass vendor-hero">
+    <span class="eyebrow">Public HHS OCR breach-history screening</span>
+    <h1>{{ vendor.name }} HHS breach-history screening.</h1>
+    <p class="vendor-lead">See the public HHS OCR breach-report records that match this vendor name, then run a free preview or unlock the full evidence report for your vendor due-diligence file.</p>
+    <div class="vendor-stats">
+        <div class="vendor-stat"><span>Screening score</span><strong>{{ result.risk_score }}/100</strong></div>
+        <div class="vendor-stat"><span>Risk level</span><strong class="{{ result.risk_level|lower }}">{{ result.risk_level }}</strong></div>
+        <div class="vendor-stat"><span>Matching HHS reports</span><strong>{{ "{:,}".format(breach.breach_count) }}</strong></div>
+        <div class="vendor-stat"><span>Latest matching report</span><strong style="font-size:16px">{{ breach.latest_breach or "Not recorded" }}</strong></div>
+        <div class="vendor-stat"><span>Individuals reported affected</span><strong>{{ "{:,}".format(breach.individuals_affected) }}</strong></div>
+    </div>
+    <div class="vendor-notice"><strong>Read this first:</strong> These are public HHS OCR reports whose covered-entity name contains “{{ vendor.name }}”. Name matching is broad and may include related or unrelated organizations. A match is not a finding that {{ vendor.name }} caused a breach, is insecure, or is not HIPAA compliant. Confirm the exact legal entity and review the source reports.</div>
+    <div class="vendor-actions">
+        <a class="btn btn-primary" href="{{ preview_target }}">Check {{ vendor.name }} free</a>
+        {% if checkout_target %}<a class="btn btn-secondary" href="{{ checkout_target }}">Start unlimited screening — ${{ monthly_price }}/month</a>{% endif %}
+        <a class="sample-link" href="{{ url_for('sample_report') }}" target="_blank" rel="noopener">See a full sample report (PDF) →</a>
+    </div>
+    <p class="vendor-meta">Category used for this screen: <strong>{{ result.vendor_type_label }}</strong>{% if data_meta and data_meta.retrieved_at %} · HHS snapshot retrieved {{ data_meta.retrieved_at[:10] }}{% endif %}.</p>
+</section>
+
+<div class="vendor-content">
+    <div class="vendor-stack">
+        <section class="glass vendor-card">
+            <h2>Matching public HHS OCR reports</h2>
+            <p>The current snapshot contains {{ "{:,}".format(breach.breach_count) }} reports whose covered-entity name contains “{{ vendor.name }}”. The {{ breach.breaches|length }} most recent matching records in the current snapshot are shown below.</p>
+            <ol class="record-list">
+                {% for record in breach.breaches %}
+                <li class="record-item">
+                    <strong>{{ record.entity }}</strong>
+                    <div class="record-meta">{{ record.date or "Date not recorded" }} · {{ "{:,}".format(record.affected) }} individuals reported affected{% if record.type %} · {{ record.type }}{% endif %}{% if record.status %} · {{ record.status }}{% endif %}</div>
+                </li>
+                {% endfor %}
+            </ol>
+            <p class="small-caption">Source: U.S. Department of Health and Human Services, Office for Civil Rights, public Breach Portal. Reports may change, be corrected, or be removed. This page is a screening aid, not a legal opinion or security assessment.</p>
+        </section>
+
+        <section class="glass vendor-card">
+            <h2>How this screening score was calculated</h2>
+            <p>{{ result.methodology }}</p>
+            <h3>Risk factors used in this result</h3>
+            <ul>
+                {% for factor in result.risk_factors %}<li>{{ factor }}</li>{% endfor %}
+            </ul>
+            <p>Breach types represented in the matching records: {{ breach.breach_types|join(", ") if breach.breach_types else "None recorded" }}.</p>
+        </section>
+
+        <section class="glass vendor-card">
+            <h2>Suggested next actions</h2>
+            <p>Use these steps as a starting point for your own vendor review. The full paid report includes the named entities, report details, risk factors, checklist, and a downloadable PDF you can keep in the vendor file.</p>
+            <ul>
+                {% for action in result.required_actions %}<li>{{ action }}</li>{% endfor %}
+            </ul>
+        </section>
+    </div>
+
+    <aside class="vendor-stack">
+        <section class="glass vendor-card">
+            <span class="eyebrow">Unlimited vendor screening</span>
+            <h2>Turn this into a documented review.</h2>
+            <p>For <strong>${{ monthly_price }}/month</strong>, unlock unlimited full screens, named entities, report evidence, risk factors, suggested next actions, and downloadable PDF reports. Cancel anytime.</p>
+            <div class="vendor-actions">
+                {% if checkout_target %}<a class="btn btn-primary" href="{{ checkout_target }}">Start unlimited screening</a>{% endif %}
+                <a class="btn btn-secondary" href="{{ preview_target }}">Run the free preview</a>
+            </div>
+        </section>
+
+        <section class="glass vendor-card">
+            <h3>Snapshot used for this page</h3>
+            <p>{% if data_meta %}{{ "{:,}".format(data_meta.reports_total) }} HHS OCR breach reports{% if data_meta.latest_report_date %}, latest report {{ data_meta.latest_report_date }}{% endif %}{% if data_meta.retrieved_at %}, retrieved {{ data_meta.retrieved_at[:10] }}{% endif %}.{% else %}The snapshot metadata is currently unavailable.{% endif %}</p>
+            <p>Public breach data can be incomplete, delayed, or contain similar names. Do not use this page as your only source for a compliance, legal, security, or purchasing decision.</p>
+        </section>
+
+        {% if related_vendors %}
+        <section class="glass vendor-card">
+            <h3>Related vendor checks</h3>
+            <div class="related-list">
+                {% for related in related_vendors %}
+                <a href="{{ url_for('vendor_page', slug=related.slug) }}">{{ related.name }} →</a>
+                {% endfor %}
+            </div>
+            <p class="small-caption"><a href="{{ url_for('vendor_directory') }}">Browse all vendor checks →</a></p>
+        </section>
+        {% endif %}
+    </aside>
+</div>
+{% endblock %}

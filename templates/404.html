@@ -1,0 +1,12 @@
+{% extends "_policy_base.html" %}
+{% block title %}Page not found{% endblock %}
+{% block description %}The requested {{ brand_name }} page could not be found.{% endblock %}
+{% block heading %}Page not found{% endblock %}
+{% block content %}
+<p>The page you requested is not available. You can run a free vendor screening, browse our vendor checks, or review the sample report.</p>
+<ul>
+    <li><a href="{{ url_for('index') }}">Run a free vendor preview</a></li>
+    <li><a href="{{ url_for('vendor_directory') }}">Browse vendor checks</a></li>
+    <li><a href="{{ url_for('sample_report') }}">See a full sample report</a></li>
+</ul>
+{% endblock %}

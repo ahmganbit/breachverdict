@@ -26,7 +26,13 @@ HHS data; the current version returns 11 matching reports.
   each score.
 - **No-risk preview** — a public landing-page scan gives a free headline score
   and matching-report count (three per day per browser session). A full sample
-  PDF is linked directly from the landing page.
+  PDF is linked directly from the landing page. Visitors can request the
+  screening summary and a vendor due-diligence checklist by email, with a copy
+  sent to the support inbox for follow-up.
+- **High-intent vendor pages** — a curated, evidence-backed directory at
+  `/vendors` lists public HHS OCR matches for commonly evaluated healthcare
+  software, billing, data, lab, and service vendors. Each page shows verified
+  report data, methodology, caveats, and a prefilled free-preview link.
 - **Durable license gate** — Creem purchases issue BreachVerdict license keys
   into PostgreSQL when `DATABASE_URL` is set, with a JSON file for local
   development. Legacy Flutterwave and Payhip verification remain optional.
@@ -54,7 +60,7 @@ HHS data; the current version returns 11 matching reports.
 - **Launch preflight** — `python app.py preflight` checks production
   configuration and fails loudly on missing secrets, database, checkout, or
   webhook settings.
-- **Automatic tests** — 98 regression tests using the bundled Python `unittest`
+- **Automatic tests** — 111 regression tests using the bundled Python `unittest`
   module (no extra test dependency).
 
 > This is a screening aid built from reported breaches affecting 500 or more
@@ -418,6 +424,7 @@ tests with mocked Payhip responses.
 | `HHS_AUTO_REFRESH_DAYS` | Age in days before a background refresh; default `30`; `0` disables |
 | `HHS_REFRESH_RETRY_MINUTES` | Backoff after a failed automatic refresh; default `60` |
 | `PUBLIC_PREVIEW_LIMIT` | Free headline previews per browser session per UTC day; default `3`; `0` disables |
+| `PREVIEW_EMAIL_LIMIT` | Preview emails a browser session may request per UTC day; default `3`. |
 | `PORT` | Port used by `python app.py` on Render or locally (default `5000`). |
 
 On PowerShell, set an environment variable for the current terminal with
@@ -543,6 +550,7 @@ for an MVP.
 | Path | Purpose |
 |---|---|
 | `app.py` | Flask app factory, license gate, scan API, downloads, Creem checkout/webhooks, legacy Flutterwave and Payhip routes, CLI |
+| `vendor_pages.py` | Curated vendor page catalog for verified HHS snapshot matches and internal linking |
 | `creem_billing.py` | Creem hosted-checkout, subscription/product verification, billing-portal link, and redirect/webhook signature helpers |
 | `flutterwave_billing.py` | Flutterwave payment-plan, hosted-checkout, transaction-verification, and webhook-signature helpers |
 | `scanner.py` | Vendor categories, screening score, risk factors, and next actions |
@@ -572,6 +580,9 @@ for an MVP.
 |---|---|---|---|
 | `/` | GET | None | Landing page or scanner dashboard if signed in |
 | `/preview-scan` | POST | None | Limited free preview (daily session limit) |
+| `/preview-email` | POST | Session with a completed free preview | Email the preview summary, due-diligence checklist, and upgrade link |
+| `/vendors` | GET | None | Directory of verified high-intent vendor HHS breach-history pages |
+| `/vendors/<slug>` | GET | None | Evidence-backed vendor page with caveats and prefilled preview CTA |
 | `/sample-report.pdf` | GET | None | Public sample report |
 | `/robots.txt` | GET | None | Crawler policy and sitemap location |
 | `/sitemap.xml` | GET | None | Public URL sitemap |
