@@ -66,6 +66,15 @@
         .preview-result p { margin: 7px 0; font-size: 13.5px; }
         .preview-cta { display: flex; flex-wrap: wrap; align-items: center; gap: 11px; margin-top: 11px; }
         .preview-cta .pending { margin: 0; flex-basis: 100%; }
+        .preview-capture { margin-top: 18px; padding-top: 16px; border-top: 1px solid rgba(148, 163, 184, .18); }
+        .preview-capture strong { display: block; margin-bottom: 4px; color: #f1f5f9; font-size: 14px; }
+        .preview-capture > p { margin: 0; color: var(--bv-muted); font-size: 13px; }
+        .preview-capture-form { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; align-items: end; margin-top: 11px; }
+        .preview-capture-form label { margin: 0 0 5px; }
+        .preview-capture-form .btn { min-height: 46px; white-space: nowrap; }
+        .preview-capture-status { min-height: 20px; margin: 8px 0 0; color: var(--bv-muted); font-size: 12.5px; }
+        .preview-capture-status.success { color: #a7f3d0; }
+        .preview-capture-status.error { color: #fecdd3; }
         .sample-link { display: inline-flex; align-items: center; gap: 5px; color: #a5f3fc; font-size: 13px; font-weight: 700; text-decoration: none; }
         .sample-link:hover { text-decoration: underline; }
         .pending { margin: 8px 0 14px; padding: 12px 14px; border: 1px dashed rgba(148, 163, 184, .32); border-radius: 11px; color: var(--bv-muted); background: rgba(148, 163, 184, .055); font-size: 12.5px; }
@@ -102,6 +111,8 @@
             .pricing-grid { grid-template-columns: 1fr; }
             .preview-form { grid-template-columns: 1fr; }
             .preview-form .btn { width: 100%; }
+            .preview-capture-form { grid-template-columns: 1fr; }
+            .preview-capture-form .btn { width: 100%; }
         }
         @media (max-width: 620px) {
             .hero h1 { font-size: clamp(38px, 12vw, 50px); }
@@ -275,6 +286,8 @@
     const errorEl = document.getElementById("preview-error");
     const checkoutUrl = {{ checkout_url|tojson }};
     const sampleUrl = {{ url_for('sample_report')|tojson }};
+    const previewEmailUrl = {{ url_for('preview_email')|tojson }};
+    const emailCaptureEnabled = {{ email_capture_enabled|tojson }};
     const levels = ["critical", "high", "medium", "low"];
 
     function make(tag, className, text) {
@@ -329,6 +342,68 @@
         }
     }
 
+    function appendEmailCapture(parent, r) {
+        if (!emailCaptureEnabled) return;
+        const wrap = make("div", "preview-capture");
+        wrap.appendChild(make("strong", "", "Want this screening in your inbox?"));
+        wrap.appendChild(make("p", "", "We'll email this preview plus a practical vendor due-diligence checklist. No account needed."));
+        const captureForm = make("form", "preview-capture-form");
+        const field = make("div", "");
+        const label = make("label", "", "Email address");
+        label.htmlFor = "previewEmail";
+        const input = make("input", "");
+        input.type = "email";
+        input.id = "previewEmail";
+        input.name = "email";
+        input.required = true;
+        input.maxLength = 254;
+        input.autocomplete = "email";
+        input.placeholder = "you@clinic.example";
+        field.append(label, input);
+        const submit = make("button", "btn btn-secondary", "Email me this preview");
+        submit.type = "submit";
+        captureForm.append(field, submit);
+        const status = make("p", "preview-capture-status", "");
+        status.setAttribute("aria-live", "polite");
+        captureForm.addEventListener("submit", async (event) => {
+            event.preventDefault();
+            status.className = "preview-capture-status";
+            status.textContent = "";
+            const email = input.value.trim();
+            if (!email) {
+                status.classList.add("error");
+                status.textContent = "Enter your email address.";
+                return;
+            }
+            submit.disabled = true;
+            submit.textContent = "Sending…";
+            try {
+                const response = await fetch(previewEmailUrl, {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    credentials: "same-origin",
+                    body: JSON.stringify({ email: email })
+                });
+                const data = await response.json().catch(() => ({}));
+                if (!response.ok) {
+                    status.classList.add("error");
+                    status.textContent = data.error || "We could not send the email. Please try again.";
+                    return;
+                }
+                status.classList.add("success");
+                status.textContent = data.message || ("Preview sent to " + email + ". Check your inbox and spam folder.");
+            } catch (error) {
+                status.classList.add("error");
+                status.textContent = "The request could not reach the server. Check your connection and try again.";
+            } finally {
+                submit.disabled = false;
+                submit.textContent = "Email me this preview";
+            }
+        });
+        wrap.append(captureForm, status);
+        parent.appendChild(wrap);
+    }
+
     function renderPreview(r, previewsRemaining) {
         errorEl.hidden = true;
         errorEl.replaceChildren();
@@ -365,6 +440,7 @@
         const cta = make("div", "preview-cta");
         appendUpgrade(cta);
         resultEl.appendChild(cta);
+        appendEmailCapture(resultEl, r);
     }
 
     form.addEventListener("submit", async (event) => {

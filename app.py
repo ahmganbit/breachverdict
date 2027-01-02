@@ -193,6 +193,7 @@ def create_app(config=None, scanner=None, license_store=None):
         HHS_AUTO_REFRESH_DAYS=_env_int("HHS_AUTO_REFRESH_DAYS", 30),
         HHS_REFRESH_RETRY_MINUTES=_env_int("HHS_REFRESH_RETRY_MINUTES", 60),
         PUBLIC_PREVIEW_LIMIT=_env_int("PUBLIC_PREVIEW_LIMIT", 3),
+        PREVIEW_EMAIL_LIMIT=_env_int("PREVIEW_EMAIL_LIMIT", 3),
         LEGAL_ENTITY_NAME=os.environ.get("LEGAL_ENTITY_NAME", ""),
         BRAND_NAME=os.environ.get("BRAND_NAME", "BreachVerdict"),
         SITE_URL=os.environ.get("SITE_URL", ""),
@@ -510,29 +511,127 @@ def create_app(config=None, scanner=None, license_store=None):
             return hmac.compare_digest(signature.lower(), expected_signature)
         return False
 
-    def send_email(to: str, subject: str, html: str) -> None:
+    def send_email(
+        to: str,
+        subject: str,
+        html: str,
+        *,
+        bcc=None,
+        reply_to=None,
+    ) -> bool:
         resend_key = app.config.get("RESEND_API_KEY")
         if not resend_key:
             app.logger.info("[EMAIL SIMULATED] To: %s | Subject: %s", to, subject)
-            return
+            return False
         try:
             import resend
 
             resend.api_key = resend_key
-            resend.Emails.send(
-                {
-                    "from": app.config.get("FROM_EMAIL")
-                    or f"{app.config['BRAND_NAME']} <noreply@yourdomain.com>",
-                    "to": to,
-                    "subject": subject,
-                    "html": (
-                        '<div style="font-family:system-ui;max-width:600px">'
-                        f"{html}</div>"
-                    ),
-                }
+            payload = {
+                "from": app.config.get("FROM_EMAIL")
+                or f"{app.config['BRAND_NAME']} <noreply@yourdomain.com>",
+                "to": to,
+                "subject": subject,
+                "html": (
+                    '<div style="font-family:system-ui;max-width:600px">'
+                    f"{html}</div>"
+                ),
+            }
+            if bcc:
+                payload["bcc"] = bcc
+            if reply_to:
+                payload["reply_to"] = reply_to
+            result = resend.Emails.send(payload)
+            result_id = (
+                result.get("id") if isinstance(result, dict) else getattr(result, "id", None)
             )
+            return bool(result_id)
         except Exception:
             app.logger.exception("Email delivery failed for subject '%s'", subject)
+            return False
+
+    def send_preview_result_email(email: str, preview: dict) -> bool:
+        brand = html_escape(app.config["BRAND_NAME"])
+        vendor = html_escape(preview["vendor_name"])
+        vendor_type = html_escape(preview.get("vendor_type_label") or "Other")
+        risk_level = html_escape(str(preview.get("risk_level") or ""))
+        latest = html_escape(str(preview.get("latest_breach") or "Not recorded"))
+        data_as_of = html_escape(
+            str(preview.get("data_as_of") or "")[:10] or "current snapshot"
+        )
+        score = int(preview.get("risk_score") or 0)
+        report_count = int(preview.get("breach_count") or 0)
+        individuals = int(preview.get("individuals_affected") or 0)
+        checkout_target = active_checkout_url()
+        if checkout_target.startswith("/"):
+            checkout_target = site_base_url() + checkout_target
+        checkout_target = html_escape(checkout_target)
+        sample_url = html_escape(site_base_url() + url_for("sample_report"))
+        if preview.get("breach_found"):
+            finding = (
+                "<table role=\"presentation\" style=\"width:100%;border-collapse:collapse;margin:18px 0\">"
+                f'<tr><td style="padding:8px 0;color:#475569">Screening score</td><td style="text-align:right;font-weight:700">{score}/100</td></tr>'
+                f'<tr><td style="padding:8px 0;color:#475569">Matching HHS reports</td><td style="text-align:right;font-weight:700">{report_count:,}</td></tr>'
+                f'<tr><td style="padding:8px 0;color:#475569">Latest matching report</td><td style="text-align:right;font-weight:700">{latest}</td></tr>'
+                f'<tr><td style="padding:8px 0;color:#475569">Individuals reported affected</td><td style="text-align:right;font-weight:700">{individuals:,}</td></tr>'
+                "</table>"
+                "<p>Name matching is broad. Confirm the exact legal entity and review the underlying reports before relying on a result.</p>"
+            )
+        else:
+            finding = (
+                "<p><strong>No matching reports were found in the current HHS OCR snapshot.</strong></p>"
+                "<p>A missing report does not prove that a vendor is secure or compliant. Continue your independent due diligence.</p>"
+            )
+        upgrade = ""
+        if checkout_target:
+            upgrade = (
+                '<p style="margin:24px 0"><a href="'
+                f'{checkout_target}" style="display:inline-block;padding:12px 18px;border-radius:8px;background:#0891b2;color:#ffffff;text-decoration:none;font-weight:700">'
+                "Unlock the full vendor report</a></p>"
+                f"<p>Unlimited full scans, named entities, report evidence, risk factors, "
+                f"next actions, and PDF downloads are available for ${int(app.config['MONTHLY_PRICE_USD'])}/month. Cancel anytime.</p>"
+            )
+        checklist = (
+            "<h3 style=\"margin-top:26px\">Vendor due-diligence checklist</h3>"
+            "<ol>"
+            "<li>Confirm the vendor's exact legal entity and ownership.</li>"
+            "<li>Define the service scope and whether the vendor handles PHI.</li>"
+            "<li>Confirm the current Business Associate Agreement covers this service.</li>"
+            "<li>Request a SOC 2 Type II or independent security assessment.</li>"
+            "<li>Verify encryption in transit and at rest.</li>"
+            "<li>Review access controls, MFA, and incident-response procedures.</li>"
+            "<li>Ask how past incidents and breach notifications were handled.</li>"
+            "<li>Record your decision, evidence, and review date in the vendor file.</li>"
+            "</ol>"
+        )
+        body = (
+            "<p>Here is the free screening preview you requested for "
+            f"<strong>{vendor}</strong> ({vendor_type}).</p>"
+            f"<p><strong>Risk level: {risk_level}</strong></p>"
+            f"{finding}"
+            f'<p style="color:#475569;font-size:13px">Snapshot retrieved {data_as_of}. '
+            "This is a screening aid based on public HHS OCR data, not legal advice, "
+            "a security assessment, or a HIPAA compliance determination.</p>"
+            f"{upgrade}"
+            f'<p><a href="{sample_url}">See a full sample report (PDF)</a></p>'
+            f"{checklist}"
+            "<p>You received this email because you requested a free preview at "
+            f'<a href="{html_escape(site_base_url())}">{brand}</a>.</p>'
+        )
+        support_email = (app.config.get("SUPPORT_EMAIL") or "").strip()
+        owner_copy = (
+            support_email
+            if EMAIL_PATTERN.match(support_email)
+            and support_email.lower() != email.lower()
+            else None
+        )
+        return send_email(
+            email,
+            f"Your {app.config['BRAND_NAME']} screening preview: {preview['vendor_name']}",
+            body,
+            bcc=owner_copy,
+            reply_to=owner_copy,
+        )
 
     def send_welcome_email(email: str, license_key: str) -> None:
         safe_key = html_escape(license_key)
@@ -654,6 +753,10 @@ def create_app(config=None, scanner=None, license_store=None):
             "data_meta": snapshot_metadata(),
             "vendor_types": VENDOR_TYPES,
             "preview_limit": int(app.config.get("PUBLIC_PREVIEW_LIMIT") or 0),
+            "email_capture_enabled": bool(
+                str(app.config.get("RESEND_API_KEY") or "").strip()
+                and str(app.config.get("FROM_EMAIL") or "").strip()
+            ),
             "legal_entity_name": legal_entity
             or f"the operator of {app.config['BRAND_NAME']}",
             "brand_name": app.config["BRAND_NAME"],
@@ -814,6 +917,7 @@ def create_app(config=None, scanner=None, license_store=None):
                 "/refund-policy",
                 "/sample-report.pdf",
                 "/preview-scan",
+                "/preview-email",
                 "/robots.txt",
                 "/sitemap.xml",
                 "/llms.txt",
@@ -1565,6 +1669,7 @@ def create_app(config=None, scanner=None, license_store=None):
             "Disallow: /scan",
             "Disallow: /download/",
             "Disallow: /preview-scan",
+            "Disallow: /preview-email",
             "Disallow: /activate",
             "Disallow: /logout",
             "Disallow: /payhip-",
@@ -1734,6 +1839,18 @@ dossier.
         breach = result["breach_history"]
         session["preview_day"] = today
         session["preview_count"] = used + 1
+        session["last_preview"] = {
+            "vendor_name": result["vendor_name"],
+            "vendor_type": result["vendor_type"],
+            "vendor_type_label": result["vendor_type_label"],
+            "risk_level": result["risk_level"],
+            "risk_score": result["risk_score"],
+            "breach_found": breach["vendor_found"],
+            "breach_count": breach["breach_count"],
+            "latest_breach": breach.get("latest_breach"),
+            "individuals_affected": breach["individuals_affected"],
+            "data_as_of": result.get("data_as_of"),
+        }
         return jsonify(
             {
                 "preview": {
@@ -1748,6 +1865,87 @@ dossier.
                     "data_as_of": result.get("data_as_of"),
                     "previews_remaining": max(0, preview_limit - used - 1),
                 }
+            }
+        )
+
+    @app.post("/preview-email")
+    def preview_email():
+        data = request.get_json(silent=True)
+        if not isinstance(data, dict):
+            return jsonify({"error": "A JSON request body is required"}), 400
+        email = _normalize_email(data.get("email"))
+        if len(email) > 254 or not EMAIL_PATTERN.match(email):
+            return jsonify({"error": "Enter a valid email address."}), 400
+        preview = session.get("last_preview")
+        if not isinstance(preview, dict) or not preview.get("vendor_name"):
+            return (
+                jsonify(
+                    {
+                        "error": (
+                            "Run a free preview first, then request an email copy "
+                            "of that result."
+                        )
+                    }
+                ),
+                400,
+            )
+        if not (
+            str(app.config.get("RESEND_API_KEY") or "").strip()
+            and str(app.config.get("FROM_EMAIL") or "").strip()
+        ):
+            return (
+                jsonify(
+                    {
+                        "error": (
+                            "Email delivery is not available yet. "
+                            "Please try again later or start your subscription above."
+                        )
+                    }
+                ),
+                503,
+            )
+        limit = int(app.config.get("PREVIEW_EMAIL_LIMIT") or 0)
+        today = datetime.now(timezone.utc).date().isoformat()
+        if limit <= 0:
+            return jsonify({"error": "Preview emails are not enabled."}), 403
+        if session.get("preview_email_day") == today:
+            try:
+                used = int(session.get("preview_email_count", 0))
+            except (TypeError, ValueError):
+                used = 0
+        else:
+            used = 0
+        if used >= limit:
+            return (
+                jsonify(
+                    {
+                        "error": (
+                            "You've reached today's limit for preview emails. "
+                            "You can still subscribe or try again tomorrow."
+                        )
+                    }
+                ),
+                429,
+            )
+        if not send_preview_result_email(email, preview):
+            return (
+                jsonify(
+                    {
+                        "error": (
+                            "We could not send the preview email right now. "
+                            "Please try again shortly."
+                        )
+                    }
+                ),
+                503,
+            )
+        session["preview_email_day"] = today
+        session["preview_email_count"] = used + 1
+        return jsonify(
+            {
+                "status": "sent",
+                "email": email,
+                "message": f"Preview sent to {email}. Check your inbox and spam folder.",
             }
         )
 
