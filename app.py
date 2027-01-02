@@ -6,6 +6,7 @@ import re
 import secrets
 import threading
 from datetime import datetime, timezone
+from decimal import Decimal, InvalidOperation
 from html import escape as html_escape
 from pathlib import Path
 from xml.sax.saxutils import escape as xml_escape
@@ -26,6 +27,7 @@ from werkzeug.exceptions import NotFound
 from werkzeug.middleware.proxy_fix import ProxyFix
 
 from breach_data import BreachDataError, HHSBreachData
+import creem_billing as creem
 import flutterwave_billing as flutterwave
 from license_store import (
     EMAIL_PATTERN,
@@ -173,6 +175,11 @@ def create_app(config=None, scanner=None, license_store=None):
         FLUTTERWAVE_PAYMENT_PLAN_ID=os.environ.get("FLUTTERWAVE_PAYMENT_PLAN_ID", ""),
         FLUTTERWAVE_CURRENCY=(os.environ.get("FLUTTERWAVE_CURRENCY") or "USD").strip().upper(),
         FLUTTERWAVE_AMOUNT=os.environ.get("FLUTTERWAVE_AMOUNT", ""),
+        CREEM_API_KEY=os.environ.get("CREEM_API_KEY", ""),
+        CREEM_WEBHOOK_SECRET=os.environ.get("CREEM_WEBHOOK_SECRET", ""),
+        CREEM_PRODUCT_ID=os.environ.get("CREEM_PRODUCT_ID", ""),
+        CREEM_CURRENCY=(os.environ.get("CREEM_CURRENCY") or "USD").strip().upper(),
+        CREEM_TEST_MODE=_env_flag("CREEM_TEST_MODE"),
         BILLING_PROVIDER=(os.environ.get("BILLING_PROVIDER") or "").strip().lower(),
         WEBHOOK_SECRET=os.environ.get("WEBHOOK_SECRET", ""),
         RESEND_API_KEY=os.environ.get("RESEND_API_KEY", ""),
@@ -196,6 +203,9 @@ def create_app(config=None, scanner=None, license_store=None):
         app.config.update(config)
     app.config["FLUTTERWAVE_CURRENCY"] = (
         (app.config.get("FLUTTERWAVE_CURRENCY") or "USD").strip().upper() or "USD"
+    )
+    app.config["CREEM_CURRENCY"] = (
+        (app.config.get("CREEM_CURRENCY") or "USD").strip().upper() or "USD"
     )
     brand_name = (app.config.get("BRAND_NAME") or "BreachVerdict").strip()
     app.config["BRAND_NAME"] = brand_name or "BreachVerdict"
@@ -283,10 +293,29 @@ def create_app(config=None, scanner=None, license_store=None):
             )
         )
 
+    def creem_configured() -> bool:
+        return all(
+            str(app.config.get(name) or "").strip()
+            for name in (
+                "CREEM_API_KEY",
+                "CREEM_WEBHOOK_SECRET",
+                "CREEM_PRODUCT_ID",
+            )
+        )
+
     def billing_provider_name() -> str:
         configured = str(app.config.get("BILLING_PROVIDER") or "").strip().lower()
         if configured:
             return configured
+        if any(
+            str(app.config.get(name) or "").strip()
+            for name in (
+                "CREEM_API_KEY",
+                "CREEM_WEBHOOK_SECRET",
+                "CREEM_PRODUCT_ID",
+            )
+        ):
+            return "creem"
         if any(
             str(app.config.get(name) or "").strip()
             for name in (
@@ -311,6 +340,8 @@ def create_app(config=None, scanner=None, license_store=None):
         return int(amount) if amount.is_integer() else amount
 
     def active_checkout_url() -> str:
+        if billing_provider_name() == "creem":
+            return url_for("checkout") if creem_configured() else ""
         if billing_provider_name() == "flutterwave":
             return url_for("checkout") if flutterwave_configured() else ""
         return _configured_url(app.config.get("PAYHIP_CHECKOUT_URL"))
@@ -566,6 +597,50 @@ def create_app(config=None, scanner=None, license_store=None):
                 send_welcome_email(normalized, key)
             return key, not already_active
 
+    def issue_creem_license(email: str, subscription_id: str):
+        """Create or retain the license for a verified Creem subscription.
+
+        The subscription ID is stored with the provider tag so a delayed
+        cancellation for an older subscription cannot revoke a newer one.
+        """
+        normalized = _normalize_email(email)
+        subscription_id = str(subscription_id or "").strip()
+        if not EMAIL_PATTERN.match(normalized) or not subscription_id:
+            raise ValueError("A valid customer email and subscription are required.")
+        product_key = f"creem:{subscription_id}"
+        with _billing_license_lock:
+            existing = license_store.get_license(normalized)
+            already_active = (
+                existing.get("status") == "active"
+                and bool((existing.get("license_key") or "").strip())
+            )
+            key = (
+                existing.get("license_key").strip()
+                if already_active
+                else _generate_license_key()
+            )
+            if not license_store.activate(normalized, key, product_key):
+                raise ValueError("Could not activate the license.")
+            if not already_active:
+                send_welcome_email(normalized, key)
+            return key, not already_active
+
+    def deactivate_creem_license(email: str, subscription_id: str) -> str:
+        """Revoke access only when this Creem subscription owns the license."""
+        normalized = _normalize_email(email)
+        subscription_id = str(subscription_id or "").strip()
+        if not EMAIL_PATTERN.match(normalized) or not subscription_id:
+            return "ignored"
+        with _billing_license_lock:
+            existing = license_store.get_license(normalized)
+            if existing.get("product_key") != f"creem:{subscription_id}":
+                return "ignored"
+            was_active = existing.get("status") == "active"
+            license_store.deactivate(normalized)
+            if was_active:
+                send_cancel_email(normalized)
+            return "deactivated" if was_active else "no_active_license"
+
     @app.context_processor
     def inject_template_globals():
         support_email = (app.config.get("SUPPORT_EMAIL") or "").strip()
@@ -616,12 +691,120 @@ def create_app(config=None, scanner=None, license_store=None):
             return "The payment did not include a valid customer email."
         return ""
 
+    def _creem_api_key() -> str:
+        return str(app.config.get("CREEM_API_KEY") or "").strip()
+
+    def _creem_test_mode() -> bool:
+        return bool(app.config.get("CREEM_TEST_MODE"))
+
+    def _creem_expected_product_id() -> str:
+        return str(app.config.get("CREEM_PRODUCT_ID") or "").strip()
+
+    def _creem_id(value) -> str:
+        if isinstance(value, dict):
+            return str(value.get("id") or "").strip()
+        return str(value or "").strip()
+
+    def _creem_customer_email(payload: dict) -> str:
+        if not isinstance(payload, dict):
+            return ""
+        customer = payload.get("customer")
+        if isinstance(customer, dict):
+            return _normalize_email(customer.get("email"))
+        return ""
+
+    def _creem_customer_id(payload: dict) -> str:
+        if not isinstance(payload, dict):
+            return ""
+        customer = payload.get("customer")
+        if isinstance(customer, dict):
+            return str(customer.get("id") or "").strip()
+        return str(customer or "").strip() if customer else ""
+
+    def _creem_product_id(payload: dict) -> str:
+        if not isinstance(payload, dict):
+            return ""
+        product = payload.get("product")
+        if isinstance(product, dict):
+            product_id = str(product.get("id") or "").strip()
+            if product_id:
+                return product_id
+        elif product:
+            return str(product).strip()
+        order = payload.get("order")
+        if isinstance(order, dict):
+            nested = order.get("product")
+            if isinstance(nested, dict):
+                return str(nested.get("id") or "").strip()
+            return str(nested or "").strip()
+        return ""
+
+    def _creem_subscription_problem(subscription: dict) -> str:
+        if not isinstance(subscription, dict):
+            return "No subscription was returned."
+        status = str(subscription.get("status") or "").strip().lower()
+        if status not in {"active", "paid", "trialing"}:
+            return f"Subscription is not active ({status or 'missing status'})."
+        expected_product = _creem_expected_product_id()
+        product_id = _creem_product_id(subscription)
+        if not expected_product or product_id != expected_product:
+            return "Subscription product did not match the configured product."
+        return ""
+
+    def _creem_checkout_problem(checkout: dict) -> str:
+        if not isinstance(checkout, dict):
+            return "No checkout was returned."
+        status = str(checkout.get("status") or "").strip().lower()
+        if status != "completed":
+            return f"Checkout is not completed ({status or 'missing status'})."
+        expected_product = _creem_expected_product_id()
+        if not expected_product or _creem_product_id(checkout) != expected_product:
+            return "Checkout product did not match the configured product."
+        order = checkout.get("order")
+        if not isinstance(order, dict) or str(order.get("status") or "").strip().lower() != "paid":
+            return "Order was not marked as paid."
+        if not _creem_id(checkout.get("subscription")):
+            return "Checkout did not include a subscription."
+        return ""
+
+    def _verify_creem_checkout(checkout_id: str):
+        """Resolve a returned checkout to current, active subscription details."""
+        checkout = creem.retrieve_checkout(
+            _creem_api_key(),
+            checkout_id,
+            test_mode=_creem_test_mode(),
+        )
+        problem = _creem_checkout_problem(checkout)
+        if problem:
+            return None, problem
+        subscription_id = _creem_id(checkout.get("subscription"))
+        subscription = creem.retrieve_subscription(
+            _creem_api_key(),
+            subscription_id,
+            test_mode=_creem_test_mode(),
+        )
+        problem = _creem_subscription_problem(subscription)
+        if problem:
+            return None, problem
+        email = _creem_customer_email(subscription) or _creem_customer_email(checkout)
+        if not EMAIL_PATTERN.match(email):
+            return None, "The subscription did not include a valid customer email."
+        return {
+            "email": email,
+            "subscription_id": _creem_id(subscription) or subscription_id,
+            "customer_id": (
+                _creem_customer_id(subscription) or _creem_customer_id(checkout)
+            ),
+        }, ""
+
     @app.before_request
     def check_license_status():
         if not session.get("licensed"):
             return None
         if (
-            request.path.startswith(("/payhip-", "/flutterwave-", "/checkout", "/payment/"))
+            request.path.startswith(
+                ("/payhip-", "/flutterwave-", "/creem-", "/checkout", "/payment/")
+            )
             or request.path
             in {
                 "/healthz",
@@ -656,7 +839,72 @@ def create_app(config=None, scanner=None, license_store=None):
     @app.route("/checkout", methods=["GET", "POST"])
     def checkout():
         """Customer-facing checkout URL without the payment provider name."""
+        if billing_provider_name() == "creem":
+            return creem_checkout()
         return flutterwave_checkout()
+
+    @app.route("/checkout/creem", methods=["GET", "POST"])
+    def creem_checkout():
+        if billing_provider_name() != "creem" or not creem_configured():
+            return (
+                render_template(
+                    "payment_result.html",
+                    heading="Checkout is not available yet",
+                    message="Subscription checkout has not been configured yet. Please try again later.",
+                    reference="",
+                    action_url=url_for("index"),
+                    action_label="Back to home",
+                ),
+                503,
+            )
+        email = _normalize_email(request.values.get("email"))
+        if request.method == "GET":
+            return render_template(
+                "checkout_flutterwave.html",
+                email=email,
+                price=int(app.config["MONTHLY_PRICE_USD"]),
+                currency=app.config.get("CREEM_CURRENCY") or "USD",
+                error="",
+            )
+        if not EMAIL_PATTERN.match(email):
+            return (
+                render_template(
+                    "checkout_flutterwave.html",
+                    email=email,
+                    price=int(app.config["MONTHLY_PRICE_USD"]),
+                    currency=app.config.get("CREEM_CURRENCY") or "USD",
+                    error="Enter a valid email address to continue.",
+                ),
+                400,
+            )
+        request_ref = "bv-cr-" + secrets.token_hex(12)
+        success_url = site_base_url().rstrip("/") + url_for("payment_return")
+        try:
+            link = creem.create_checkout(
+                _creem_api_key(),
+                product_id=_creem_expected_product_id(),
+                success_url=success_url,
+                customer_email=email,
+                request_id=request_ref,
+                test_mode=_creem_test_mode(),
+            )
+        except creem.CreemError as exc:
+            app.logger.error("Creem checkout creation failed: %s", exc)
+            return (
+                render_template(
+                    "payment_result.html",
+                    heading="Checkout is temporarily unavailable",
+                    message=(
+                        "We could not start the secure checkout. "
+                        "Please try again shortly."
+                    ),
+                    reference=request_ref,
+                    action_url=url_for("checkout"),
+                    action_label="Try checkout again",
+                ),
+                503 if exc.retryable else 502,
+            )
+        return redirect(link)
 
     @app.route("/checkout/flutterwave", methods=["GET", "POST"])
     def flutterwave_checkout():
@@ -731,6 +979,8 @@ def create_app(config=None, scanner=None, license_store=None):
     @app.get("/payment/return")
     def payment_return():
         """Customer-facing payment return URL without the provider name."""
+        if billing_provider_name() == "creem":
+            return creem_callback()
         return flutterwave_callback()
 
     @app.get("/payment/flutterwave/callback")
@@ -822,6 +1072,108 @@ def create_app(config=None, scanner=None, license_store=None):
         session["purchase_key"] = license_key
         return redirect("/payment/success")
 
+    @app.get("/payment/creem/callback")
+    def creem_callback():
+        checkout_id = str(request.args.get("checkout_id") or "").strip()
+        reference = checkout_id[:160]
+        raw_query = request.query_string.decode("utf-8", errors="ignore")
+        signed_product = str(request.args.get("product_id") or "").strip()
+        if (
+            billing_provider_name() != "creem"
+            or not creem_configured()
+            or not creem.redirect_signature_matches(raw_query, _creem_api_key())
+            or not checkout_id
+            or signed_product != _creem_expected_product_id()
+        ):
+            app.logger.warning("Creem callback rejected: invalid return signature or product.")
+            return (
+                render_template(
+                    "payment_result.html",
+                    heading="Payment could not be verified",
+                    message=(
+                        "The payment return did not match this checkout. No new "
+                        "subscription was activated. Please contact support with your reference."
+                    ),
+                    reference=reference,
+                    action_url=url_for("index"),
+                    action_label="Back to home",
+                ),
+                400,
+            )
+        try:
+            verified, problem = _verify_creem_checkout(checkout_id)
+        except creem.CreemError as exc:
+            app.logger.error("Creem callback verification failed: %s", exc)
+            return (
+                render_template(
+                    "payment_result.html",
+                    heading="We could not verify the payment yet",
+                    message=(
+                        "We have not received the final payment confirmation yet. "
+                        "If you were charged, access will activate automatically "
+                        "when it arrives. Contact support with your reference."
+                    ),
+                    reference=reference,
+                    action_url=url_for("index"),
+                    action_label="Back to home",
+                ),
+                503 if exc.retryable else 502,
+            )
+        if not verified:
+            app.logger.warning(
+                "Creem callback rejected for %s: %s",
+                reference or "missing-reference",
+                problem,
+            )
+            return (
+                render_template(
+                    "payment_result.html",
+                    heading="Payment could not be verified",
+                    message=(
+                        "We could not confirm an active subscription for this payment. "
+                        "No new subscription was activated. Please contact support with your reference."
+                    ),
+                    reference=reference,
+                    action_url=url_for("index"),
+                    action_label="Back to home",
+                ),
+                400,
+            )
+        try:
+            license_key, _ = issue_creem_license(
+                verified["email"],
+                verified["subscription_id"],
+            )
+        except Exception:
+            app.logger.exception(
+                "Could not issue Creem license for %s",
+                verified["email"],
+            )
+            return (
+                render_template(
+                    "payment_result.html",
+                    heading="Payment confirmed — activation pending",
+                    message=(
+                        "Your payment was verified, but we could not finish activating "
+                        "the license. Contact support with your reference and we will "
+                        "activate it manually."
+                    ),
+                    reference=reference,
+                    action_url=url_for("index"),
+                    action_label="Back to home",
+                ),
+                500,
+            )
+        session.clear()
+        session["licensed"] = True
+        session["customer_email"] = verified["email"]
+        session["purchase_provider"] = "creem"
+        session["purchase_key"] = license_key
+        session["purchase_subscription_id"] = verified["subscription_id"]
+        if verified["customer_id"]:
+            session["purchase_customer_id"] = verified["customer_id"]
+        return redirect("/payment/success")
+
     @app.get("/payment/success")
     def payment_success():
         if (
@@ -830,11 +1182,52 @@ def create_app(config=None, scanner=None, license_store=None):
             or not session.get("purchase_key")
         ):
             return redirect("/")
+        manage_subscription_url = ""
+        if (
+            session.get("purchase_provider") == "creem"
+            and session.get("purchase_customer_id")
+        ):
+            manage_subscription_url = url_for("billing_portal")
         return render_template(
             "payment_success.html",
             customer_email=session["customer_email"],
             license_key=session["purchase_key"],
+            manage_subscription_url=manage_subscription_url,
         )
+
+    @app.get("/billing/portal")
+    def billing_portal():
+        if (
+            not session.get("licensed")
+            or session.get("purchase_provider") != "creem"
+        ):
+            return redirect("/")
+        customer_id = str(session.get("purchase_customer_id") or "").strip()
+        if not customer_id:
+            return redirect("/")
+        try:
+            link = creem.generate_customer_billing_link(
+                _creem_api_key(),
+                customer_id,
+                test_mode=_creem_test_mode(),
+            )
+        except creem.CreemError as exc:
+            app.logger.error("Creem customer portal link generation failed: %s", exc)
+            return (
+                render_template(
+                    "payment_result.html",
+                    heading="Subscription management is temporarily unavailable",
+                    message=(
+                        "Please try again shortly, or use the billing portal link in "
+                        "your payment receipt email. Contact support if you need help cancelling."
+                    ),
+                    reference="",
+                    action_url=url_for("index"),
+                    action_label="Back to home",
+                ),
+                503 if exc.retryable else 502,
+            )
+        return redirect(link)
 
     @app.post("/flutterwave-webhook")
     def flutterwave_webhook():
@@ -906,6 +1299,189 @@ def create_app(config=None, scanner=None, license_store=None):
             return jsonify(
                 {"status": "deactivated" if was_active else "no_active_license"}
             ), 200
+        return jsonify({"status": "ignored", "reason": "Unsupported event type."}), 200
+
+    @app.post("/creem-webhook")
+    def creem_webhook():
+        expected_secret = str(
+            app.config.get("CREEM_WEBHOOK_SECRET") or ""
+        ).strip()
+        if not expected_secret:
+            return jsonify({"error": "Webhook authentication is not configured"}), 403
+        raw_body = request.get_data(cache=True)
+        if not creem.webhook_signature_matches(
+            expected_secret,
+            raw_body,
+            request.headers.get("creem-signature", ""),
+        ):
+            return jsonify({"error": "Unauthorized"}), 403
+        payload = request.get_json(silent=True)
+        if not isinstance(payload, dict):
+            return jsonify({"error": "Invalid JSON payload"}), 400
+        event = str(payload.get("eventType") or "").strip().lower()
+        obj = payload.get("object")
+        obj = obj if isinstance(obj, dict) else {}
+
+        if event == "checkout.completed":
+            checkout_id = _creem_id(obj)
+            if not checkout_id:
+                return jsonify({"error": "A checkout ID is required"}), 400
+            try:
+                verified, problem = _verify_creem_checkout(checkout_id)
+            except creem.CreemError as exc:
+                app.logger.error("Creem webhook checkout verification failed: %s", exc)
+                return (
+                    jsonify({"error": "Could not verify checkout"}),
+                    503 if exc.retryable else 502,
+                )
+            if not verified:
+                app.logger.warning(
+                    "Ignoring Creem checkout.completed for %s: %s",
+                    checkout_id,
+                    problem,
+                )
+                return jsonify({"status": "ignored", "reason": problem}), 200
+            try:
+                _, newly_activated = issue_creem_license(
+                    verified["email"],
+                    verified["subscription_id"],
+                )
+            except Exception:
+                app.logger.exception(
+                    "Could not issue Creem license for %s",
+                    verified["email"],
+                )
+                return jsonify({"error": "Could not activate license"}), 500
+            return jsonify(
+                {"status": "activated" if newly_activated else "active"}
+            ), 200
+
+        if event in {"subscription.paid", "subscription.active"}:
+            subscription_id = _creem_id(obj)
+            if not subscription_id:
+                return jsonify({"error": "A subscription ID is required"}), 400
+            try:
+                subscription = creem.retrieve_subscription(
+                    _creem_api_key(),
+                    subscription_id,
+                    test_mode=_creem_test_mode(),
+                )
+            except creem.CreemError as exc:
+                app.logger.error("Creem webhook subscription verification failed: %s", exc)
+                return (
+                    jsonify({"error": "Could not verify subscription"}),
+                    503 if exc.retryable else 502,
+                )
+            problem = _creem_subscription_problem(subscription)
+            if problem:
+                app.logger.warning(
+                    "Ignoring Creem %s for %s: %s",
+                    event,
+                    subscription_id,
+                    problem,
+                )
+                return jsonify({"status": "ignored", "reason": problem}), 200
+            email = _creem_customer_email(subscription) or _creem_customer_email(obj)
+            if not EMAIL_PATTERN.match(email):
+                return jsonify({"error": "A valid customer email is required"}), 400
+            try:
+                _, newly_activated = issue_creem_license(email, subscription_id)
+            except Exception:
+                app.logger.exception("Could not issue Creem license for %s", email)
+                return jsonify({"error": "Could not activate license"}), 500
+            return jsonify(
+                {"status": "activated" if newly_activated else "active"}
+            ), 200
+
+        if event in {
+            "subscription.canceled",
+            "subscription.paused",
+            "subscription.expired",
+        }:
+            expected_product = _creem_expected_product_id()
+            if (
+                not expected_product
+                or _creem_product_id(obj) != expected_product
+            ):
+                return jsonify(
+                    {"status": "ignored", "reason": "Subscription product did not match."}
+                ), 200
+            subscription_id = _creem_id(obj)
+            email = _creem_customer_email(obj)
+            if not subscription_id or not EMAIL_PATTERN.match(email):
+                return jsonify({"error": "A valid subscription and customer email are required"}), 400
+            result = deactivate_creem_license(email, subscription_id)
+            if result == "ignored":
+                return jsonify(
+                    {"status": "ignored", "reason": "No matching Creem license for this subscription."}
+                ), 200
+            return jsonify({"status": result}), 200
+
+        if event in {"refund.created", "dispute.created"}:
+            subscription_obj = (
+                obj.get("subscription")
+                if isinstance(obj.get("subscription"), dict)
+                else {}
+            )
+            transaction = (
+                obj.get("transaction")
+                if isinstance(obj.get("transaction"), dict)
+                else {}
+            )
+            subscription_id = _creem_id(subscription_obj) or str(
+                transaction.get("subscription") or ""
+            ).strip()
+            product_id = _creem_product_id(subscription_obj)
+            if not product_id and isinstance(obj.get("order"), dict):
+                order_product = obj["order"].get("product")
+                product_id = (
+                    str(order_product.get("id") or "").strip()
+                    if isinstance(order_product, dict)
+                    else str(order_product or "").strip()
+                )
+            if product_id != _creem_expected_product_id():
+                return jsonify(
+                    {"status": "ignored", "reason": "Billing event product did not match."}
+                ), 200
+            email = _creem_customer_email(obj) or _creem_customer_email(subscription_obj)
+            if not subscription_id or not EMAIL_PATTERN.match(email):
+                return jsonify(
+                    {"error": "A valid subscription and customer email are required"}
+                ), 400
+            if event == "refund.created":
+                if str(obj.get("status") or "").strip().lower() != "succeeded":
+                    return jsonify(
+                        {"status": "ignored", "reason": "Refund is not completed."}
+                    ), 200
+                try:
+                    refund_amount = Decimal(str(obj.get("refund_amount")))
+                    amount_paid = Decimal(str(transaction.get("amount_paid")))
+                except (InvalidOperation, TypeError, ValueError):
+                    return jsonify(
+                        {"status": "ignored", "reason": "Refund amount is invalid."}
+                    ), 200
+                refund_currency = str(obj.get("refund_currency") or "").strip().upper()
+                transaction_currency = str(transaction.get("currency") or "").strip().upper()
+                if not (
+                    refund_amount > 0
+                    and amount_paid > 0
+                    and refund_amount >= amount_paid
+                    and refund_currency
+                    and refund_currency == transaction_currency
+                ):
+                    return jsonify(
+                        {
+                            "status": "ignored",
+                            "reason": "Only a full refund in the transaction currency revokes access.",
+                        }
+                    ), 200
+            result = deactivate_creem_license(email, subscription_id)
+            if result == "ignored":
+                return jsonify(
+                    {"status": "ignored", "reason": "No matching Creem license for this subscription."}
+                ), 200
+            return jsonify({"status": result}), 200
+
         return jsonify({"status": "ignored", "reason": "Unsupported event type."}), 200
 
     @app.post("/activate")
@@ -993,8 +1569,10 @@ def create_app(config=None, scanner=None, license_store=None):
             "Disallow: /logout",
             "Disallow: /payhip-",
             "Disallow: /flutterwave-",
+            "Disallow: /creem-",
             "Disallow: /checkout",
             "Disallow: /payment/",
+            "Disallow: /billing/",
             "Disallow: /healthz",
             "Disallow: /test-scraper",
             "",
@@ -1489,16 +2067,27 @@ def production_preflight(application):
 
     provider = str(config.get("BILLING_PROVIDER") or "").strip().lower()
     if not provider:
-        provider = (
-            "flutterwave"
-            if any(
-                str(config.get(name) or "").strip()
-                for name in (
-                    "FLUTTERWAVE_SECRET_KEY",
-                    "FLUTTERWAVE_WEBHOOK_SECRET",
-                    "FLUTTERWAVE_PAYMENT_PLAN_ID",
-                )
+        has_creem = any(
+            str(config.get(name) or "").strip()
+            for name in (
+                "CREEM_API_KEY",
+                "CREEM_WEBHOOK_SECRET",
+                "CREEM_PRODUCT_ID",
             )
+        )
+        has_flutterwave = any(
+            str(config.get(name) or "").strip()
+            for name in (
+                "FLUTTERWAVE_SECRET_KEY",
+                "FLUTTERWAVE_WEBHOOK_SECRET",
+                "FLUTTERWAVE_PAYMENT_PLAN_ID",
+            )
+        )
+        provider = (
+            "creem"
+            if has_creem
+            else "flutterwave"
+            if has_flutterwave
             else "payhip"
         )
     if provider == "flutterwave":
@@ -1557,6 +2146,72 @@ def production_preflight(application):
                 "FAIL",
                 "Webhook authentication",
                 "FLUTTERWAVE_WEBHOOK_SECRET is not set; Flutterwave webhooks are rejected.",
+            )
+    elif provider == "creem":
+        missing_creem = [
+            name
+            for name in (
+                "CREEM_API_KEY",
+                "CREEM_WEBHOOK_SECRET",
+                "CREEM_PRODUCT_ID",
+            )
+            if not str(config.get(name) or "").strip()
+        ]
+        if missing_creem:
+            add(
+                "FAIL",
+                "Creem checkout",
+                "Missing: " + ", ".join(missing_creem) + ".",
+            )
+        else:
+            add(
+                "PASS",
+                "Creem checkout",
+                "API key, webhook secret, and subscription product ID are configured.",
+            )
+        currency = str(config.get("CREEM_CURRENCY") or "USD").strip().upper()
+        raw_amount = config.get("MONTHLY_PRICE_USD") or 79
+        try:
+            amount_ok = float(str(raw_amount)) > 0
+            amount_display = format(float(str(raw_amount)), "g")
+        except (TypeError, ValueError):
+            amount_ok = False
+            amount_display = str(raw_amount)
+        if len(currency) == 3 and currency.isalpha() and amount_ok:
+            add(
+                "PASS",
+                "Creem price",
+                f"{amount_display} {currency} per month; confirm it matches the Creem product.",
+            )
+        else:
+            add(
+                "FAIL",
+                "Creem price",
+                "CREEM_CURRENCY must be a 3-letter currency code and the monthly price must be positive.",
+            )
+        if (config.get("CREEM_WEBHOOK_SECRET") or "").strip():
+            add(
+                "PASS",
+                "Webhook authentication",
+                "Creem HMAC-SHA256 webhook authentication is configured.",
+            )
+        else:
+            add(
+                "FAIL",
+                "Webhook authentication",
+                "CREEM_WEBHOOK_SECRET is not set; Creem webhooks are rejected.",
+            )
+        if config.get("CREEM_TEST_MODE"):
+            add(
+                "FAIL",
+                "Creem environment",
+                "Test mode is enabled; turn it off before accepting live payments.",
+            )
+        else:
+            add(
+                "PASS",
+                "Creem environment",
+                "Live API and checkout will be used.",
             )
     else:
         checkout_url = _configured_url(config.get("PAYHIP_CHECKOUT_URL"))

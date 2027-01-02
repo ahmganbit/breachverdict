@@ -15,6 +15,9 @@
 
 <div class="billing-actions">
     <a class="btn btn-primary" href="{{ url_for('index') }}">Open screening dashboard</a>
+    {% if manage_subscription_url %}
+    <a class="btn" href="{{ manage_subscription_url }}">Manage subscription</a>
+    {% endif %}
     <a class="btn" href="{{ url_for('privacy') }}">Privacy</a>
 </div>
 

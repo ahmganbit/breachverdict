@@ -26,16 +26,16 @@ services:
       - key: MONTHLY_PRICE_USD
         value: "79"
       - key: BILLING_PROVIDER
-        value: "flutterwave"
-      - key: FLUTTERWAVE_CURRENCY
+        value: "creem"
+      - key: CREEM_PRODUCT_ID
+        value: "prod_1YXPDqxCu0wKGdVISiWsiL"
+      - key: CREEM_CURRENCY
         value: "USD"
-      - key: FLUTTERWAVE_AMOUNT
-        value: "79"
-      - key: FLUTTERWAVE_SECRET_KEY
+      - key: CREEM_TEST_MODE
+        value: "0"
+      - key: CREEM_API_KEY
         sync: false
-      - key: FLUTTERWAVE_WEBHOOK_SECRET
-        sync: false
-      - key: FLUTTERWAVE_PAYMENT_PLAN_ID
+      - key: CREEM_WEBHOOK_SECRET
         sync: false
       - key: HHS_AUTO_REFRESH_DAYS
         value: "30"
@@ -46,5 +46,5 @@ services:
       - key: PUBLIC_PREVIEW_LIMIT
         value: "3"
     # Add LEGAL_ENTITY_NAME and optional Resend variables in the Render
-    # Dashboard after deploy. Replace SUPPORT_EMAIL if needed and add the
-    # Flutterwave secret/plan values (unsynced) in the dashboard.
+    # Dashboard after deploy. Add CREEM_API_KEY and CREEM_WEBHOOK_SECRET in
+    # the Render Dashboard; keep the product ID and price in sync with Creem.

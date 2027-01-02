@@ -10,11 +10,11 @@ HHS Office for Civil Rights (OCR) breach report list, then exporting a PDF
 report for vendor due-diligence files.
 
 The package includes a real official-data snapshot with automatic
-staleness-based refresh, durable PostgreSQL license storage, **Flutterwave**
-monthly card subscriptions with verified webhooks and self-issued license keys,
-optional legacy Payhip support, report ownership checks, and an end-to-end test
-suite. The supplied version could not find Anthem in the HHS data; the current
-version returns 11 matching reports.
+staleness-based refresh, durable PostgreSQL license storage, **Creem**
+merchant-of-record monthly subscriptions with signed webhooks and self-issued
+license keys, retained Flutterwave and Payhip adapters, report ownership checks,
+and an end-to-end test suite. The supplied version could not find Anthem in the
+HHS data; the current version returns 11 matching reports.
 
 ## What works
 
@@ -27,17 +27,18 @@ version returns 11 matching reports.
 - **No-risk preview** — a public landing-page scan gives a free headline score
   and matching-report count (three per day per browser session). A full sample
   PDF is linked directly from the landing page.
-- **Durable license gate** — Flutterwave purchases issue BreachVerdict license
-  keys into PostgreSQL when `DATABASE_URL` is set, with a JSON file for local
-  development. Legacy Payhip v2 verification remains optional.
+- **Durable license gate** — Creem purchases issue BreachVerdict license keys
+  into PostgreSQL when `DATABASE_URL` is set, with a JSON file for local
+  development. Legacy Flutterwave and Payhip verification remain optional.
 - **Automatic data freshness** — if the bundled HHS snapshot is older than 30
   days, the app starts one background refresh while continuing to serve the
   last good snapshot. Failed refreshes back off for an hour instead of
   hammering HHS.
-- **Flutterwave subscriptions** — hosted checkout for a native monthly card
-  payment plan, server-side transaction verification, `verif-hash` webhook
-  authentication, automatic license issuance, renewal idempotency, and
-  cancellation revocation. Legacy Payhip webhook handling remains in place.
+- **Creem subscriptions** — hosted merchant-of-record checkout for a monthly
+  subscription, server-side verification of signed redirects and signed
+  webhooks, idempotent license issuance and renewal, subscription-scoped
+  cancellation/pause/expiry revocation, and a customer billing portal link.
+  Legacy Flutterwave and Payhip adapters remain in place.
 - **Branded PDF reports** — safely generated filenames, escaped report text,
   and per-session ownership checks on downloads.
 - **Hardened browser flow** — input validation, safe DOM rendering of vendor
@@ -53,7 +54,7 @@ version returns 11 matching reports.
 - **Launch preflight** — `python app.py preflight` checks production
   configuration and fails loudly on missing secrets, database, checkout, or
   webhook settings.
-- **Automatic tests** — 59 regression tests using the bundled Python `unittest`
+- **Automatic tests** — 98 regression tests using the bundled Python `unittest`
   module (no extra test dependency).
 
 > This is a screening aid built from reported breaches affecting 500 or more
@@ -240,11 +241,69 @@ The refreshed file lives on the app instance's filesystem, so it survives for
 that instance's lifetime and is replaced on redeploy by the repository snapshot;
 if that snapshot is already stale, the first request starts a new refresh.
 
-## Flutterwave setup (active billing provider)
+## Creem setup (active billing provider)
 
-Set `BILLING_PROVIDER=flutterwave`. Flutterwave Checkout collects card details
-and a native monthly payment plan handles renewals. BreachVerdict never stores
-full card numbers and issues its own license key after verifying the payment.
+Set `BILLING_PROVIDER=creem`. Creem is the merchant of record: it collects the
+payment, calculates and remits applicable tax, issues invoices/receipts, and
+manages subscription billing. BreachVerdict never stores full card numbers and
+issues its own license key only after verifying a completed checkout and the
+current subscription state with Creem's API.
+
+1. Create a recurring Creem product billed **monthly** in the intended currency
+   and tax mode. The current live product is
+   `prod_1YXPDqxCu0wKGdVISiWsiL`: USD 79.00/month, recurring every month,
+   tax-exclusive SaaS. Set `CREEM_PRODUCT_ID` to that ID, `CREEM_CURRENCY=USD`,
+   and `MONTHLY_PRICE_USD=79`. Keep the landing-page price and the Creem product
+   in sync when either changes.
+2. In **Creem → Developers → API keys**, create a dedicated production key with
+   only the scopes the integration uses: checkouts read/write, subscriptions
+   read, customers read/write (for the billing portal), and products read. Store
+   it only as the server-side secret `CREEM_API_KEY`. Never commit it or put it
+   in front-end code.
+3. In **Creem → Developers → Webhooks**, register the live HTTPS endpoint
+   `https://breachverdict.com/creem-webhook`. Copy its signing secret into
+   `CREEM_WEBHOOK_SECRET`. Subscribe to `checkout.completed`,
+   `subscription.paid`, `subscription.active`, `subscription.canceled`,
+   `subscription.paused`, `subscription.expired`, `refund.created`, and
+   `dispute.created`. The endpoint verifies the `creem-signature` HMAC-SHA256
+   over the raw request body and fails closed when the secret is absent.
+4. Keep `CREEM_TEST_MODE=0` in production. Test mode is a separate Creem
+   environment with its own API key, products, and webhook signing secret; set
+   `CREEM_TEST_MODE=1` only in a non-production test environment using the test
+   API endpoint and test credentials.
+5. Configure `SUPPORT_EMAIL`, `LEGAL_ENTITY_NAME`, and optional Resend email
+   variables. Without Resend, the issued license is shown on the purchase
+   success page. Customers can also cancel from the Creem customer portal link
+   in their payment receipt or the **Manage subscription** button on that page.
+
+Checkout flow: `/checkout` collects the buyer email, creates a unique
+`bv-cr-...` reference, calls Creem's `POST /v1/checkouts`, and redirects to the
+hosted checkout. Creem returns the buyer to `/payment/return` with signed query
+parameters. The app verifies that signature in the original parameter order,
+checks the configured product, then re-fetches the checkout and subscription
+from Creem. It activates a license only for a completed, paid checkout whose
+current subscription is active/trialing and belongs to the configured product.
+Replayed returns and webhooks reuse the same active key.
+
+Webhook processing is idempotent. `checkout.completed` re-verifies the checkout
+and subscription; `subscription.paid` and `subscription.active` re-fetch current
+subscription state. `subscription.canceled`, `subscription.paused`, and
+`subscription.expired` revoke access only when that specific Creem subscription
+still owns the license (`product_key = creem:<subscription_id>`). A
+`subscription.scheduled_cancel` event therefore leaves access intact through
+the paid period. Partial refunds leave access intact; a full refund in the
+transaction currency, or a chargeback dispute, revokes the matching license.
+An older subscription's delayed cancellation cannot revoke a newer subscription
+for the same email. Customer-facing pages remain provider-neutral; the Creem
+hosted checkout and emails carry Creem's own branding.
+
+### Legacy Flutterwave adapter (optional)
+
+Flutterwave is retained for backward compatibility but is no longer the active
+provider. Set `BILLING_PROVIDER=flutterwave` only if you intentionally use it.
+Flutterwave Checkout collects card details and a native monthly payment plan
+handles renewals. BreachVerdict never stores full card numbers and issues its
+own license key after verifying the payment.
 
 1. In the Flutterwave dashboard, open **Settings → API Keys** and copy the
    **secret key** (start with `FLWSECK_TEST-` in test mode). Set
@@ -285,7 +344,7 @@ branding (and the merchant display name from the Flutterwave account).
 ### Legacy Payhip fallback (optional)
 
 Payhip's **v2 license keys** and webhook integration remain in the code for
-backward compatibility, but Flutterwave is the active provider for BreachVerdict
+backward compatibility, but Creem is the active provider for BreachVerdict
 launch. Do not set Payhip variables unless you intentionally want the legacy
 fallback; set `BILLING_PROVIDER=payhip` to use it.
 
@@ -330,12 +389,17 @@ tests with mocked Payhip responses.
 | `BRAND_NAME` | Public brand shown in titles, dashboard, structured IDs, and PDFs; defaults to `BreachVerdict`. |
 | `MONTHLY_PRICE_USD` | Monthly subscription price used on the landing page and structured data; default `79`. |
 | `DATABASE_URL` | PostgreSQL connection URL. When set, licenses are stored durably in PostgreSQL instead of the local JSON file. |
-| `BILLING_PROVIDER` | Set to `flutterwave` for the active checkout. If unset, Flutterwave is auto-selected when any Flutterwave setting is present; otherwise legacy Payhip. |
-| `FLUTTERWAVE_SECRET_KEY` | Flutterwave server-side API secret key. Required for checkout and transaction verification. |
-| `FLUTTERWAVE_PAYMENT_PLAN_ID` | Numeric ID of the monthly Flutterwave payment plan. |
-| `FLUTTERWAVE_WEBHOOK_SECRET` | Secret hash configured in Flutterwave webhooks; checked against the `verif-hash` header. |
-| `FLUTTERWAVE_CURRENCY` | Plan currency, a 3-letter code; default `USD`. |
-| `FLUTTERWAVE_AMOUNT` | Amount charged each month; defaults to `MONTHLY_PRICE_USD`. |
+| `BILLING_PROVIDER` | Set to `creem` for the active checkout. If unset, Creem is auto-selected when any Creem setting is present, then Flutterwave when its settings are present; otherwise legacy Payhip. |
+| `CREEM_API_KEY` | Creem server-side API key with the scopes listed in the Creem setup section. Required for checkout, verification, and portal links. |
+| `CREEM_PRODUCT_ID` | ID of the Creem recurring monthly product. Current live value: `prod_1YXPDqxCu0wKGdVISiWsiL`. |
+| `CREEM_WEBHOOK_SECRET` | HMAC-SHA256 signing secret for `https://breachverdict.com/creem-webhook`. Required for the webhook and checkout readiness. |
+| `CREEM_CURRENCY` | Currency shown on the local checkout form; default `USD`. Must match the Creem product. |
+| `CREEM_TEST_MODE` | `1` uses Creem's test API with test credentials; `0` or unset uses the live API. Production must remain `0`. |
+| `FLUTTERWAVE_SECRET_KEY` | Legacy optional adapter: Flutterwave server-side API secret key. |
+| `FLUTTERWAVE_PAYMENT_PLAN_ID` | Legacy optional adapter: numeric ID of the monthly Flutterwave payment plan. |
+| `FLUTTERWAVE_WEBHOOK_SECRET` | Legacy optional adapter: secret hash checked against the `verif-hash` header. |
+| `FLUTTERWAVE_CURRENCY` | Legacy optional adapter: plan currency; default `USD`. |
+| `FLUTTERWAVE_AMOUNT` | Legacy optional adapter: amount charged each month; defaults to `MONTHLY_PRICE_USD`. |
 | `PAYHIP_CHECKOUT_URL` | Legacy fallback only: Payhip product URL used by the landing-page button. |
 | `PAYHIP_PRODUCT_SECRET_KEY` | Legacy fallback only: Payhip product secret for live license verification. |
 | `PAYHIP_PRODUCT_LINK` | Legacy fallback only: expected Payhip product key. |
@@ -363,9 +427,9 @@ On PowerShell, set an environment variable for the current terminal with
 
 The app includes public `/privacy`, `/terms`, and `/refund-policy` pages, linked
 from the landing page, dashboard, and each other. They describe the actual
-architecture: Flutterwave handles card data and subscription billing, the app
-stores license records and temporary reports, and the service is not meant for
-patient data.
+architecture: Creem, the merchant of record, handles card data, tax, invoices,
+and subscription billing; the app stores license records and temporary reports,
+and the service is not meant for patient data.
 
 These are baseline policies, not reviewed legal advice. Before taking payment:
 
@@ -373,7 +437,7 @@ These are baseline policies, not reviewed legal advice. Before taking payment:
 - Set and monitor `SUPPORT_EMAIL`.
 - Have a qualified adviser review the privacy, terms, refund, subscription, and
   governing-law provisions for your jurisdiction and business structure.
-- Confirm the provider list matches what you deploy (Flutterwave, your host,
+- Confirm the provider list matches what you deploy (Creem, your host,
   PostgreSQL provider, Resend if used).
 - Make sure you can honor the 14-day first-month refund policy on the page.
 
@@ -455,13 +519,12 @@ cover:
 `render.yaml` is included. It runs one Gunicorn worker with four threads in the
 **Ohio** region on Render's always-on **Starter** plan (`0.5c-512mb`), generates
 `SECRET_KEY`, sets the BreachVerdict brand/site URL and support email, enables
-automatic data refresh, and selects `BILLING_PROVIDER=flutterwave`. On a fresh Blueprint
-creation Render prompts for **`DATABASE_URL`** plus the unsynced Flutterwave
-secret key, webhook secret, and payment-plan ID. For the existing service,
-Render ignores new `sync: false` values during Blueprint updates, so add those
-three Flutterwave values, `LEGAL_ENTITY_NAME`, and optional Resend variables
-in the Render Dashboard (change `SUPPORT_EMAIL` if you monitor a different
-address). Step-by-step instructions are in
+automatic data refresh, and selects `BILLING_PROVIDER=creem` with the live
+product ID. On a fresh Blueprint creation Render prompts for **`DATABASE_URL`**
+plus the unsynced `CREEM_API_KEY` and `CREEM_WEBHOOK_SECRET`. For the existing
+service, add those two secrets, `LEGAL_ENTITY_NAME`, and optional Resend
+variables in the Render Dashboard (change `SUPPORT_EMAIL` if you monitor a
+different address). Step-by-step instructions are in
 [LAUNCH_KIT/09_DOMAIN_HOSTING_SEO.md](LAUNCH_KIT/09_DOMAIN_HOSTING_SEO.md).
 
 `/healthz` should report `status: ok`, the snapshot counts, and
@@ -479,7 +542,8 @@ for an MVP.
 
 | Path | Purpose |
 |---|---|
-| `app.py` | Flask app factory, license gate, scan API, downloads, Flutterwave routes/webhooks, legacy Payhip webhooks, CLI |
+| `app.py` | Flask app factory, license gate, scan API, downloads, Creem checkout/webhooks, legacy Flutterwave and Payhip routes, CLI |
+| `creem_billing.py` | Creem hosted-checkout, subscription/product verification, billing-portal link, and redirect/webhook signature helpers |
 | `flutterwave_billing.py` | Flutterwave payment-plan, hosted-checkout, transaction-verification, and webhook-signature helpers |
 | `scanner.py` | Vendor categories, screening score, risk factors, and next actions |
 | `breach_data.py` | Official HHS CSV refresh/import and local snapshot search |
@@ -516,9 +580,11 @@ for an MVP.
 | `/logout` | POST | Session | Clear the session |
 | `/scan` | POST | Active license | Scan vendor JSON; returns result and a PDF URL |
 | `/download/<filename>` | GET | Active license + report owner | Download a generated PDF |
-| `/checkout` | GET, POST | None | Collect buyer email and create a hosted card checkout (`/checkout/flutterwave` is a compatibility alias) |
-| `/payment/return` | GET | Verified transaction | Confirm the payment, issue/retain a license, and sign the buyer in (`/payment/flutterwave/callback` remains an alias) |
+| `/checkout` | GET, POST | None | Collect buyer email and create a hosted checkout (`/checkout/creem` and `/checkout/flutterwave` are provider-prefixed routes) |
+| `/payment/return` | GET | Signed/API-verified payment | Confirm the payment, issue/retain a license, and sign the buyer in (`/payment/creem/callback` and `/payment/flutterwave/callback` remain provider aliases) |
 | `/payment/success` | GET | Signed-in buyer session | Show the issued license key once after purchase |
+| `/billing/portal` | GET | Signed-in Creem buyer session | Redirect to Creem's customer portal to manage or cancel billing |
+| `/creem-webhook` | POST | `creem-signature` HMAC-SHA256 | Completed checkouts, paid/active/canceled/paused/expired subscriptions, refunds, and disputes |
 | `/flutterwave-webhook` | POST | `verif-hash` header | Verified charges, renewals, and subscription cancellations |
 | `/payhip-webhook` | POST | Payhip signature or query secret | Paid / refund / subscription lifecycle events |
 | `/healthz` | GET | None | App and snapshot status |
